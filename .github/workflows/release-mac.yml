@@ -1,0 +1,29 @@
+# Publie les DMG macOS dans une Release GitHub quand on pousse un tag « v1.2.3 ».
+# L'app de bureau installée consulte la dernière Release et propose « Télécharger ».
+#   npm version patch   (ou minor / major)
+#   git push --follow-tags
+name: Release macOS (DMG)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:mac
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.dmg
+          generate_release_notes: true

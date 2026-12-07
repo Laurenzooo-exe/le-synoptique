@@ -1,0 +1,56 @@
+{
+  "name": "le-synoptique",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "desktop": "npm run build:desktop && electron .",
+    "build:desktop": "tsc -b && vite build --mode desktop",
+    "dist:mac": "npm run build:desktop && bash scripts/make-dmg.sh"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "jspdf": "^2.5.2",
+    "jspdf-autotable": "^3.8.4",
+    "postcss": "^8.4.49",
+    "qrcode-generator": "^1.4.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "svg2pdf.js": "^2.2.4",
+    "tailwindcss": "^3.4.17",
+    "typescript": "~5.6.3",
+    "vite": "^5.4.11"
+  },
+  "description": "Synoptiques audiovisuels : patch E/S, flux, baies, nomenclature et export PDF",
+  "author": "Synoptique",
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "fr.synoptique.app",
+    "productName": "Synoptique",
+    "copyright": "Synoptique",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dir"
+      ],
+      "identity": null
+    }
+  }
+}
