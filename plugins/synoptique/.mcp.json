@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "synoptique": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/synoptique-mcp.mjs"]
+    }
+  }
+}

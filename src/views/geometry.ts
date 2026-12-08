@@ -1,7 +1,29 @@
 // Géométrie des deux vues (pure, réutilisée pour l'écran ET l'export)
-import type { Connection, DeviceInstance, DisplayOptions, PortDef, Project, SignalTypeId } from '../types';
+import type { Connection, Density, DeviceInstance, DisplayOptions, PortDef, Project, SignalTypeId } from '../types';
 import { routeAll, type Anchor, type Rect, type Route, type Side, boundsOf } from '../routing/router';
 import { portUsage } from '../lib/model';
+
+// ───────────── Densité (espacement) ─────────────
+export interface Spacing {
+  /** écart entre câbles parallèles */
+  cable: number;
+  /** écart entre points d'accroche (vue Flux) */
+  anchor: number;
+  /** écart vertical entre appareils */
+  row: number;
+  /** multiplicateur de l'écart entre colonnes */
+  col: number;
+  /** marge de contournement autour des appareils */
+  margin: number;
+}
+
+export const SPACING: Record<Density, Spacing> = {
+  compact: { cable: 7, anchor: 19, row: 40, col: 1, margin: 12 },
+  normal: { cable: 12, anchor: 24, row: 64, col: 1.4, margin: 16 },
+  airy: { cable: 16, anchor: 28, row: 80, col: 1.6, margin: 20 },
+};
+
+export const spacingOf = (o: Partial<Pick<DisplayOptions, 'density'>>): Spacing => SPACING[o.density ?? 'normal'] ?? SPACING.normal;
 
 // ───────────── Vue Patch E/S ─────────────
 export const CARD_W = 256;
@@ -125,7 +147,8 @@ export function computePatchLayout(project: Project, opts: DisplayOptions, hidde
       label: opts.showLabels ? c.ref : undefined,
     });
   }
-  const routes = routeAll([...rects.values()], reqs, { crossing: opts.crossingStyle });
+  const sp = spacingOf(opts);
+  const routes = routeAll([...rects.values()], reqs, { crossing: opts.crossingStyle, spacing: sp.cable, margin: sp.margin + 2 });
   const annRects = project.annotations.filter((a) => a.view === 'patch').map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h }));
   const bounds = boundsOf([...rects.values(), ...annRects, ...routes.flatMap((r) => r.points.map((p) => ({ x: p.x, y: p.y, w: 1, h: 1 })))], 40);
   return { cards, rects, routes, bounds };
@@ -134,7 +157,7 @@ export function computePatchLayout(project: Project, opts: DisplayOptions, hidde
 // ───────────── Vue Schéma visuel & flux ─────────────
 export const NODE_W = 184;
 export const NODE_MIN_H = 128;
-export const ANCHOR_GAP = 19;
+export const ANCHOR_GAP = 19; // valeur « compact » ; voir spacingOf(opts).anchor
 
 export interface NodeAnchor {
   connId: string;
@@ -180,19 +203,21 @@ export function computeFlowLayout(project: Project, opts: DisplayOptions, hidden
     per.get(A.id)!.push({ connId: c.id, side: s.a, role: 'out', peerY: B.flowPos.y + pb * 0.01 });
     per.get(B.id)!.push({ connId: c.id, side: s.b, role: 'in', peerY: A.flowPos.y + pa * 0.01 });
   }
+  const sp = spacingOf(opts);
+  const AG = sp.anchor;
   const nodes = new Map<string, NodeGeom>();
   for (const d of project.devices) {
     const list = per.get(d.id) ?? [];
     const L = list.filter((a) => a.side === 'left').sort((a, b) => a.peerY - b.peerY);
     const R = list.filter((a) => a.side === 'right').sort((a, b) => a.peerY - b.peerY);
-    const h = Math.max(NODE_MIN_H, Math.max(L.length, R.length) * ANCHOR_GAP + 40);
+    const h = Math.max(NODE_MIN_H, Math.max(L.length, R.length) * AG + 40);
     const x = d.flowPos.x;
     const y = d.flowPos.y;
     const place = (arr: typeof L, side: Side): NodeAnchor[] => {
       const n = arr.length;
-      const span = (n - 1) * ANCHOR_GAP;
+      const span = (n - 1) * AG;
       const y0 = y + h / 2 - span / 2;
-      return arr.map((a, i) => ({ connId: a.connId, side, role: a.role, x: side === 'left' ? x : x + NODE_W, y: y0 + i * ANCHOR_GAP }));
+      return arr.map((a, i) => ({ connId: a.connId, side, role: a.role, x: side === 'left' ? x : x + NODE_W, y: y0 + i * AG }));
     };
     nodes.set(d.id, { device: d, x, y, w: NODE_W, h, anchors: [...place(L, 'left'), ...place(R, 'right')] });
   }
@@ -215,7 +240,7 @@ export function computeFlowLayout(project: Project, opts: DisplayOptions, hidden
         portLabelRects.push({ x: a.side === 'right' ? a.x + 4 : a.x - 4 - w, y: a.role === 'out' ? a.y - 13 : a.y + 3, w, h: 10 });
       }
   }
-  const routes = routeAll([...rects.values()], reqs, { crossing: opts.crossingStyle, stub: 34, margin: 12 }, portLabelRects);
+  const routes = routeAll([...rects.values()], reqs, { crossing: opts.crossingStyle, stub: 34, margin: sp.margin, spacing: sp.cable }, portLabelRects);
   const annRects = project.annotations.filter((a) => a.view === 'flow').map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h }));
   const bounds = boundsOf([...rects.values(), ...annRects, ...routes.flatMap((r) => r.points.map((p) => ({ x: p.x, y: p.y, w: 1, h: 1 })))], 40);
   return { nodes, rects, routes, bounds };

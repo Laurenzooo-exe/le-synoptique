@@ -110,6 +110,9 @@ export interface DeviceInstance {
   formFactor?: string;
   /** Position dans une baie : U du bas de l'équipement (1 = bas de baie) */
   rack?: { rackId: string; u: number } | null;
+  /** Consommation électrique (W) et poids (kg) saisis ; sinon estimés */
+  powerW?: number;
+  weightKg?: number;
   patchPos: Point;
   flowPos: Point;
 }
@@ -143,6 +146,29 @@ export interface Rack {
   name: string;
   units: number;
   zone: string;
+  /** Profondeur utile en mm (information) */
+  depth?: number;
+  notes?: string;
+}
+
+export type RackFace = 'front' | 'rear';
+
+export type RackItemKind = 'patch' | 'blank' | 'cable' | 'pdu' | 'shelf' | 'vent' | 'drawer';
+
+/** Accessoire de baie (n'apparaît pas dans les schémas de câblage) */
+export interface RackItem {
+  id: string;
+  kind: RackItemKind;
+  label: string;
+  rackId: string;
+  /** U du bas de l'accessoire */
+  u: number;
+  units: number;
+  face: RackFace;
+  /** Nombre de ports (panneau de brassage) ou de prises (PDU) */
+  ports?: number;
+  powerW?: number;
+  weightKg?: number;
 }
 
 export interface SourceEntry {
@@ -184,19 +210,27 @@ export interface Project {
   sources: SourceEntry[];
   annotations: Annotation[];
   racks?: Rack[];
+  rackItems?: RackItem[];
 }
 
 export type Selection =
   | { kind: 'device'; id: string }
   | { kind: 'conn'; id: string }
   | { kind: 'annotation'; id: string }
+  | { kind: 'rackitem'; id: string }
   | null;
+
+export type Density = 'compact' | 'normal' | 'airy';
 
 export interface DisplayOptions {
   showLabels: boolean;
   showFreePorts: boolean;
   showPortLabels: boolean;
   crossingStyle: 'hop' | 'gap';
+  /** Densité du schéma : espacement des câbles, des ports et des appareils */
+  density: Density;
+  /** Module Baies : face affichée */
+  rackFace: RackFace;
   showGrid: boolean;
   snap: boolean;
 }

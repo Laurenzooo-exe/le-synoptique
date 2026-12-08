@@ -1,8 +1,10 @@
 // Export PDF « dossier technique » : schémas + nomenclatures + cartouche
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { DisplayOptions, Project, ViewId } from '../types';
+import type { DisplayOptions, Project, RackFace, ViewId } from '../types';
 import { renderViewSvg, svgToPng } from './render';
+import { rackItemsOf, rackTotals, racksOf } from '../lib/rack';
+import { rackUnits } from '../lib/model';
 import { sig, ROLE_LABEL, STATUS_LABEL } from '../data/signals';
 import { devMap, effectiveStatus, findPort } from '../lib/model';
 
@@ -11,7 +13,7 @@ export interface PdfOptions {
   orientation: 'landscape' | 'portrait';
   content: 'active' | 'full';
   activeView: ViewId;
-  include: { flow: boolean; patch: boolean; sources: boolean; patchlist: boolean; devices: boolean };
+  include: { flow: boolean; patch: boolean; racks: boolean; sources: boolean; patchlist: boolean; devices: boolean };
   title: string;
   client: string;
   author: string;
@@ -65,16 +67,26 @@ export async function buildPdf(project: Project, o: PdfOptions, display: Display
   };
   const area = { x: MARGIN + 2, y: MARGIN + 12, w: W - 2 * MARGIN - 4, h: H - 2 * MARGIN - CART_H - 15 };
 
-  const views: { id: ViewId; title: string }[] = [];
-  if (o.content === 'active') views.push({ id: o.activeView, title: o.activeView === 'flow' ? 'Schéma visuel & flux' : 'Vue Patch E/S & blocs techniques' });
-  else {
-    if (o.include.flow) views.push({ id: 'flow', title: 'Schéma visuel & flux' });
-    if (o.include.patch) views.push({ id: 'patch', title: 'Vue Patch E/S & blocs techniques' });
+  const hasRacks = racksOf(project).length > 0;
+  const views: { id: ViewId; title: string; face?: RackFace }[] = [];
+  const TITLES: Record<ViewId, string> = { flow: 'Schéma visuel & flux', patch: 'Vue Patch E/S & blocs techniques', rack: 'Élévation des baies' };
+  if (o.content === 'active') {
+    if (o.activeView === 'rack') {
+      views.push({ id: 'rack', title: 'Élévation des baies - face avant', face: 'front' });
+      views.push({ id: 'rack', title: 'Élévation des baies - face arrière', face: 'rear' });
+    } else views.push({ id: o.activeView, title: TITLES[o.activeView] });
+  } else {
+    if (o.include.flow) views.push({ id: 'flow', title: TITLES.flow });
+    if (o.include.patch) views.push({ id: 'patch', title: TITLES.patch });
+    if (o.include.racks && hasRacks) {
+      views.push({ id: 'rack', title: 'Élévation des baies - face avant', face: 'front' });
+      views.push({ id: 'rack', title: 'Élévation des baies - face arrière', face: 'rear' });
+    }
   }
 
   for (const v of views) {
     newPage(v.title);
-    const r = renderViewSvg(project, v.id, display);
+    const r = renderViewSvg(project, v.id, v.face ? { ...display, rackFace: v.face } : display);
     // résolution cible ~ 220 dpi sur la zone
     const fit = Math.min(area.w / r.width, area.h / r.height);
     const pxPerMm = 220 / 25.4;
@@ -186,6 +198,41 @@ export async function buildPdf(project: Project, o: PdfOptions, display: Display
         if (doc.getNumberOfPages() > pageTitles.length) pageTitles.push('Liste du matériel (suite)');
       },
     });
+  }
+
+  // ── Bilan des baies (U, puissance, dissipation, poids)
+  const wantRackTable = hasRacks && (o.content === 'active' ? o.activeView === 'rack' : o.include.racks);
+  if (wantRackTable) {
+    newPage('Bilan des baies');
+    const totals = racksOf(project).map((r) => rackTotals(project, r));
+    autoTable(doc, {
+      ...tableCommon,
+      startY: area.y,
+      head: [['Baie', 'Zone', 'Hauteur', 'Occupés', 'Libres', 'Équipements', 'Accessoires', 'Puissance (W)', 'Dissipation (BTU/h)', 'Poids (kg)']],
+      body: totals.map((x) =>
+        [x.rack.name, x.rack.zone, `${x.rack.units}U`, `${x.usedU}U`, `${x.freeU}U`, x.devices, x.items, `${x.estimated ? '~ ' : ''}${x.powerW}`, x.btu, `${x.estimated ? '~ ' : ''}${x.weightKg}`].map((c) => t(String(c ?? ''))),
+      ),
+      didDrawPage: () => {
+        if (doc.getNumberOfPages() > pageTitles.length) pageTitles.push('Bilan des baies (suite)');
+      },
+    });
+    const rows: string[][] = [];
+    for (const r of racksOf(project)) {
+      const entries: { u: number; units: number; label: string; kind: string; face: string }[] = [];
+      for (const d of project.devices) if (d.rack?.rackId === r.id && rackUnits(d)) entries.push({ u: d.rack.u, units: rackUnits(d), label: `${d.name} (${d.brand} ${d.model})`, kind: 'Équipement', face: 'Avant + arrière' });
+      for (const i of rackItemsOf(project)) if (i.rackId === r.id) entries.push({ u: i.u, units: i.units, label: i.label, kind: 'Accessoire', face: i.face === 'front' ? 'Avant' : 'Arrière' });
+      entries.sort((a, b) => b.u - a.u);
+      for (const e of entries) rows.push([r.name, e.units > 1 ? `U${e.u}-${e.u + e.units - 1}` : `U${e.u}`, `${e.units}U`, e.label, e.kind, e.face].map((c) => t(c)));
+    }
+    if (rows.length)
+      autoTable(doc, {
+        ...tableCommon,
+        head: [['Baie', 'Position', 'Hauteur', 'Élément', 'Type', 'Face']],
+        body: rows,
+        didDrawPage: () => {
+          if (doc.getNumberOfPages() > pageTitles.length) pageTitles.push('Bilan des baies (suite)');
+        },
+      });
   }
 
   // ── Cartouche sur chaque page

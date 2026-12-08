@@ -11,6 +11,7 @@ export function TopBar({
   onOpenPatch,
   onOpenCatalog,
   onExport,
+  onHome,
   toast,
 }: {
   view: ViewId;
@@ -18,6 +19,7 @@ export function TopBar({
   onOpenPatch: () => void;
   onOpenCatalog: () => void;
   onExport: (k: ExportKind) => void;
+  onHome: () => void;
   toast: (m: string) => void;
 }) {
   const projects = useApp((s) => s.projects);
@@ -39,7 +41,7 @@ export function TopBar({
 
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white/90 px-3 backdrop-blur dark:border-slate-800 dark:bg-[#0e141e]/90">
-      <div className="flex min-w-0 items-center gap-2.5 lg:w-[260px]">
+      <button className="flex min-w-0 items-center gap-2.5 rounded-lg text-left hover:opacity-80 lg:w-[260px]" onClick={onHome} title="Accueil">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 dark:bg-sky-500/15">
           <svg width="18" height="18" viewBox="0 0 32 32">
             <path d="M5 8h8v16H5zM19 8h8v6h-8zM19 18h8v6h-8z" fill="#38bdf8" />
@@ -48,9 +50,9 @@ export function TopBar({
         </div>
         <div className="hidden min-w-0 sm:block">
           <div className="text-[13.5px] font-bold leading-tight tracking-tight">Le Synoptique</div>
-          <div className="text-[11px] leading-tight text-slate-500">Broadcast · Live · Intégration</div>
+          <div className="text-[11px] leading-tight text-slate-500">Accueil · Broadcast · Live</div>
         </div>
-      </div>
+      </button>
 
       <div className="flex flex-1 items-center justify-center gap-2">
         <Dropdown
@@ -121,6 +123,10 @@ export function TopBar({
           <button className={`tab flex items-center gap-1.5 ${view === 'flow' ? 'active' : ''}`} onClick={() => setView('flow')} title="Vue Schéma visuel & flux">
             <Icon name="flow" size={15} />
             <span className="hidden md:inline">Schéma & flux</span>
+          </button>
+          <button className={`tab flex items-center gap-1.5 ${view === 'rack' ? 'active' : ''}`} onClick={() => setView('rack')} title="Module Baies (élévation rack)">
+            <Icon name="rack" size={15} />
+            <span className="hidden md:inline">Baies</span>
           </button>
         </div>
 

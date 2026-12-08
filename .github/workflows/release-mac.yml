@@ -23,7 +23,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run dist:mac
+      - run: npm run build:plugin
       - uses: softprops/action-gh-release@v2
         with:
-          files: release/*.dmg
+          files: |
+            release/*.dmg
+            release/*.mcpb
           generate_release_notes: true

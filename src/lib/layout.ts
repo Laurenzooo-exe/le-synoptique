@@ -1,7 +1,7 @@
 // Disposition automatique « gauche → droite » par couches (Sugiyama simplifié)
 import type { DeviceInstance, DisplayOptions, Project, Role, ViewId } from '../types';
 import { sig } from '../data/signals';
-import { ANCHOR_GAP, CARD_W, NODE_MIN_H, NODE_W, patchCardSize } from '../views/geometry';
+import { CARD_W, NODE_MIN_H, NODE_W, patchCardSize, spacingOf } from '../views/geometry';
 
 const ROLE_ORDER: Record<Role, number> = { source: 0, transport: 1, processing: 2, distribution: 3 };
 
@@ -90,7 +90,8 @@ export function autoLayout(project: Project, view: ViewId, opts: DisplayOptions)
 
   const isPatch = view === 'patch';
   const W = isPatch ? CARD_W : NODE_W;
-  const rowGap = isPatch ? 44 : 40;
+  const sp = spacingOf(opts);
+  const rowGap = isPatch ? sp.row + 4 : sp.row;
   // espace inter-colonnes selon le nombre de câbles qui passent
   const xs: number[] = [];
   let x = 0;
@@ -102,7 +103,8 @@ export function autoLayout(project: Project, view: ViewId, opts: DisplayOptions)
       const b = layer.get(c.to.deviceId)!;
       if (Math.min(a, b) <= li && Math.max(a, b) > li) crossing++;
     }
-    const gap = isPatch ? Math.min(360, 130 + crossing * 8) : Math.min(opts.showPortLabels ? 360 : 300, (opts.showPortLabels ? 240 : 110) + crossing * 7);
+    const base = isPatch ? Math.min(360, 130 + crossing * 8) : Math.min(opts.showPortLabels ? 360 : 300, (opts.showPortLabels ? 240 : 110) + crossing * 7);
+    const gap = Math.round(base * sp.col);
     x += W + gap;
   }
 
@@ -138,7 +140,7 @@ export function autoLayout(project: Project, view: ViewId, opts: DisplayOptions)
             else r++;
           }
         }
-        heights.set(d.id, Math.max(NODE_MIN_H, Math.max(l, r) * ANCHOR_GAP + 40));
+        heights.set(d.id, Math.max(NODE_MIN_H, Math.max(l, r) * sp.anchor + 40));
       }
     }
     place(heights);

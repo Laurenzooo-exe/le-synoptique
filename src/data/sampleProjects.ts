@@ -2,6 +2,7 @@
 import type { CatalogItem, DeviceInstance, DisplayOptions, Project } from '../types';
 import { generateSources, instantiate, makeConnection, uid } from '../lib/model';
 import { autoLayout } from '../lib/layout';
+import { autoRack } from '../lib/rack';
 
 type DevSpec = [key: string, catalogId: string, name: string, zone: string];
 type ConnSpec = [from: string, fromPort: string, to: string, toPort: string];
@@ -49,6 +50,7 @@ function build(
   project = autoLayout(project, 'patch', opts);
   project = autoLayout(project, 'flow', opts);
   project.sources = generateSources(project);
+  project = autoRack(project);
   return project;
 }
 

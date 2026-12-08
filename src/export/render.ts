@@ -26,7 +26,7 @@ export function renderViewSvg(project: Project, view: ViewId, opts: DisplayOptio
     b = layout.bounds;
     inner = createElement(FlowDiagram, { project, theme, opts: o, layout });
   } else {
-    const layout = computeRackLayout(project);
+    const layout = computeRackLayout(project, o.rackFace);
     b = layout.bounds;
     inner = createElement(RackDiagram, { project, theme, opts: o, layout });
   }

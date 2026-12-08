@@ -4,6 +4,7 @@ import type { CatalogItem, DisplayOptions, Project } from '../types';
 import { CATALOG_VERSION, DEFAULT_CATALOG } from '../data/broadcastCatalog';
 import { buildSampleProjects } from '../data/sampleProjects';
 import { uid } from '../lib/model';
+import { autoLayout } from '../lib/layout';
 
 const LS_PROJECTS = 'synoptique.projects.v1';
 const LS_CURRENT = 'synoptique.current.v1';
@@ -14,6 +15,8 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
   showLabels: true,
   showFreePorts: true,
   showPortLabels: true,
+  density: 'normal',
+  rackFace: 'front',
   crossingStyle: 'hop',
   showGrid: true,
   snap: true,
@@ -46,9 +49,24 @@ function load<T>(key: string): T | null {
 function init(): AppState {
   const savedCat = load<{ version: number; items: CatalogItem[] }>(LS_CATALOG);
   const catalog = savedCat?.items?.length ? savedCat.items : DEFAULT_CATALOG;
-  const prefs = { dark: false, display: DEFAULT_DISPLAY, ...(load<Prefs>(LS_PREFS) ?? {}) };
+  const savedPrefs = load<Prefs>(LS_PREFS);
+  const prefs = { dark: false, display: DEFAULT_DISPLAY, ...(savedPrefs ?? {}) };
   prefs.display = { ...DEFAULT_DISPLAY, ...prefs.display };
   let projects = load<Project[]>(LS_PROJECTS) ?? [];
+  // Anciens projets : hauteur en U et format repris du catalogue (module Baies)
+  const byCat = new Map(catalog.map((c) => [c.id, c]));
+  projects = projects.map((p) => ({
+    ...p,
+    devices: p.devices.map((d) => {
+      if (d.formFactor !== undefined) return d;
+      const c = byCat.get(d.catalogId);
+      return c ? { ...d, uHeight: c.uHeight, formFactor: c.formFactor, rack: d.rack ?? null } : d;
+    }),
+  }));
+  // Passage à la densité « Normal » (plus aérée) : les projets enregistrés avant sont réorganisés une fois.
+  if (savedPrefs && !savedPrefs.display?.density && projects.length) {
+    projects = projects.map((p) => autoLayout(autoLayout(p, 'patch', prefs.display), 'flow', prefs.display));
+  }
   if (!projects.length) projects = buildSampleProjects(catalog, prefs.display);
   const cur = load<string>(LS_CURRENT);
   return {

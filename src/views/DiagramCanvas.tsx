@@ -37,7 +37,7 @@ interface Props {
 type Drag =
   | { type: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean }
   | { type: 'device'; id: string; start: Point; pos: Point; moved: boolean }
-  | { type: 'rackdev'; id: string; off: Point; units: number; moved: boolean }
+  | { type: 'rackdev'; id: string; off: Point; units: number; moved: boolean; item: boolean }
   | { type: 'ann'; id: string; mode: 'move' | 'resize'; start: Point; rect: { x: number; y: number; w: number; h: number }; moved: boolean }
   | { type: 'wire'; deviceId: string; portId: string; from: Point; cur: Point };
 
@@ -50,7 +50,7 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
 
   const layout = useMemo<PatchLayout | FlowLayout | RackLayout>(
     () =>
-      p.view === 'patch' ? computePatchLayout(p.project, p.display, p.hidden) : p.view === 'flow' ? computeFlowLayout(p.project, p.display, p.hidden) : computeRackLayout(p.project),
+      p.view === 'patch' ? computePatchLayout(p.project, p.display, p.hidden) : p.view === 'flow' ? computeFlowLayout(p.project, p.display, p.hidden) : computeRackLayout(p.project, p.display.rackFace),
     [p.project, p.display, p.hidden, p.view],
   );
   const layoutRef = useRef(layout);
@@ -153,7 +153,7 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
         const g = (layoutRef.current as RackLayout).devices.get(id);
         if (!g) return;
         const w = toWorld(e);
-        drag.current = { type: 'rackdev', id, off: { x: w.x - g.x, y: w.y - g.y }, units: rackUnits(d), moved: false };
+        drag.current = { type: 'rackdev', id, off: { x: w.x - g.x, y: w.y - g.y }, units: rackUnits(d), moved: false, item: false };
         capture(e);
         return;
       }
@@ -192,6 +192,17 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
       if (!drag.current) p.setHover(t);
     },
     devDouble: (id: string) => p.onDeviceDouble(id),
+    itemDown: (e: React.PointerEvent, id: string) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      if (p.tool === 'pan') return startPan(e);
+      p.setSelection({ kind: 'rackitem', id });
+      const g = (layoutRef.current as RackLayout).items?.get(id);
+      if (!g) return;
+      const w = toWorld(e);
+      drag.current = { type: 'rackdev', id, off: { x: w.x - g.x, y: w.y - g.y }, units: g.item.units, moved: false, item: true };
+      capture(e);
+    },
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -219,11 +230,12 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
       const w = toWorld(e);
       const target = rackDrop(layoutRef.current as RackLayout, d.units, { x: w.x - d.off.x, y: w.y - d.off.y });
       if (!target) return;
-      const cur = p.project.devices.find((x) => x.id === d.id)?.rack;
+      const cur = d.item ? p.project.rackItems?.find((x) => x.id === d.id) : p.project.devices.find((x) => x.id === d.id)?.rack;
       if (cur && cur.rackId === target.rackId && cur.u === target.u) return;
       if (!d.moved) checkpoint();
       d.moved = true;
-      updateProject((pr) => ({ ...pr, devices: pr.devices.map((x) => (x.id === d.id ? { ...x, rack: target } : x)) }), { history: false });
+      if (d.item) updateProject((pr) => ({ ...pr, rackItems: (pr.rackItems ?? []).map((x) => (x.id === d.id ? { ...x, ...target } : x)) }), { history: false });
+      else updateProject((pr) => ({ ...pr, devices: pr.devices.map((x) => (x.id === d.id ? { ...x, rack: target } : x)) }), { history: false });
     } else if (d.type === 'ann') {
       const w = toWorld(e);
       const dx = w.x - d.start.x;

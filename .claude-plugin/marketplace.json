@@ -1,0 +1,13 @@
+{
+  "name": "synoptique",
+  "owner": { "name": "Laurenzooo-exe" },
+  "metadata": { "description": "Plugins Claude pour l'app Synoptique (synoptiques et dossiers techniques audiovisuels)" },
+  "plugins": [
+    {
+      "name": "synoptique",
+      "source": "./plugins/synoptique",
+      "description": "Conçoit des dossiers techniques audiovisuels directement dans l'app Synoptique : relevé du matériel, contrôle du matériel broadcast critique manquant, création du projet (synoptique, patch, nomenclature, baies).",
+      "category": "productivity"
+    }
+  ]
+}

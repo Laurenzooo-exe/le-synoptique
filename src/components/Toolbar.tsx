@@ -1,4 +1,4 @@
-import type { DisplayOptions, SignalTypeId } from '../types';
+import type { DisplayOptions, SignalTypeId, Density } from '../types';
 import { setDisplay, useApp } from '../store/store';
 import { Dropdown, Icon } from './ui';
 import { SIGNALS, sig } from '../data/signals';
@@ -16,6 +16,7 @@ export function BottomToolbar({
   onAutoRoute,
   onAddZone,
   onAddNote,
+  onDensity,
 }: {
   tool: 'select' | 'pan';
   setTool: (t: 'select' | 'pan') => void;
@@ -29,6 +30,8 @@ export function BottomToolbar({
   onAutoRoute: () => void;
   onAddZone: () => void;
   onAddNote: () => void;
+  /** Densité changée : réorganiser le schéma avec le nouvel espacement */
+  onDensity: (d: Density) => void;
 }) {
   const canUndo = useApp((s) => s.past.length > 0);
   const canRedo = useApp((s) => s.future.length > 0);
@@ -100,6 +103,27 @@ export function BottomToolbar({
             {toggle('showPortLabels', 'Noms des ports E/S (vue Flux)')}
             {toggle('showGrid', 'Grille')}
             {toggle('snap', 'Magnétisme 8 px')}
+            <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Densité (espacement des liaisons)</div>
+            <div className="flex gap-1 px-2.5 pb-1.5">
+              {(
+                [
+                  ['compact', 'Compact'],
+                  ['normal', 'Normal'],
+                  ['airy', 'Aéré'],
+                ] as const
+              ).map(([d, label]) => (
+                <button
+                  key={d}
+                  className={`btn h-7 flex-1 ${(display.density ?? 'normal') === d ? 'btn-primary' : ''}`}
+                  onClick={() => {
+                    setDisplay({ density: d });
+                    onDensity(d);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Croisements</div>
             <div className="flex gap-1 px-2.5 pb-1.5">
               {(['hop', 'gap'] as const).map((c) => (

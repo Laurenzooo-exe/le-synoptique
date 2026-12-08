@@ -1,0 +1,92 @@
+{
+  "manifest_version": "0.3",
+  "name": "synoptique",
+  "display_name": "Synoptique",
+  "version": "1.0.2",
+  "description": "Concevez vos dossiers techniques audiovisuels dans l'app Synoptique, directement depuis Claude.",
+  "long_description": "Claude relève le matériel de votre projet, le retrouve dans le catalogue Synoptique, signale le matériel broadcast critique manquant (synchro, monitoring, enregistreur, intercom, switch AV, onduleur…) puis, après votre confirmation, crée le projet complet dans l'app : synoptique de flux, patch E/S, nomenclature des sources et des liaisons, baies. Si l'app est fermée, un fichier projet est enregistré pour être importé.",
+  "author": {
+    "name": "Laurenzooo-exe",
+    "url": "https://github.com/Laurenzooo-exe"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Laurenzooo-exe/le-synoptique"
+  },
+  "homepage": "https://github.com/Laurenzooo-exe/le-synoptique",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/index.mjs"
+      ],
+      "env": {
+        "SYNOPTIQUE_EXPORT_DIR": "${user_config.export_dir}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "synoptique_status",
+      "description": "Indique si l'app Synoptique est ouverte."
+    },
+    {
+      "name": "search_catalog",
+      "description": "Recherche des équipements dans le catalogue."
+    },
+    {
+      "name": "list_catalog_categories",
+      "description": "Liste les catégories du catalogue."
+    },
+    {
+      "name": "audit_equipment",
+      "description": "Signale le matériel broadcast critique manquant."
+    },
+    {
+      "name": "create_project",
+      "description": "Crée le projet complet dans l'app Synoptique."
+    },
+    {
+      "name": "list_projects",
+      "description": "Liste les projets de l'app."
+    }
+  ],
+  "prompts": [
+    {
+      "name": "dossier_technique",
+      "description": "Concevoir un dossier technique guidé.",
+      "arguments": [
+        "projet"
+      ],
+      "text": "Je veux concevoir le dossier technique du projet « ${arguments.projet} » dans Synoptique. Demande-moi le matériel, contrôle ce qui manque, puis crée le projet après ma confirmation."
+    }
+  ],
+  "user_config": {
+    "export_dir": {
+      "type": "directory",
+      "title": "Dossier des projets (app fermée)",
+      "description": "Quand l'app Synoptique est fermée, les projets créés par Claude y sont enregistrés pour être importés depuis l'accueil.",
+      "default": "${HOME}/Documents/Synoptique",
+      "required": false
+    }
+  },
+  "keywords": [
+    "audiovisuel",
+    "broadcast",
+    "synoptique",
+    "régie",
+    "dossier technique"
+  ],
+  "license": "UNLICENSED",
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}

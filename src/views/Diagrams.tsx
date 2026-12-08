@@ -5,7 +5,8 @@ import type { Route } from '../routing/router';
 import type { DiagramTheme } from './theme';
 import { CARD_HEADER, CARD_FOOTER, type FlowLayout, type PatchLayout } from './geometry';
 import { DeviceIcon } from './icons';
-import { RAIL, UNIT_H, type RackLayout } from '../lib/rack';
+import { RAIL, UNIT_H, type RackItemGeom, type RackLayout } from '../lib/rack';
+import type { RackItem } from '../types';
 import { sig } from '../data/signals';
 import { devMap, effectiveStatus } from '../lib/model';
 
@@ -17,6 +18,7 @@ export interface Handlers {
   connDown?: (e: React.PointerEvent, id: string) => void;
   annDown?: (e: React.PointerEvent, id: string, mode: 'move' | 'resize') => void;
   devDouble?: (id: string) => void;
+  itemDown?: (e: React.PointerEvent, id: string) => void;
   hover?: (t: HoverTarget) => void;
 }
 
@@ -481,11 +483,134 @@ export function FlowDiagram(props: DiagramProps & { layout: FlowLayout }) {
 const NODE_ZONE_MIN = 112;
 
 // ───────────── Vue Baies (élévation rack 19")
+/** Façade d'un accessoire de baie (panneau, obturateur, PDU…). */
+function RackItemFace({ it, w, h, theme }: { it: RackItem; w: number; h: number; theme: DiagramTheme }) {
+  const metal = theme.dark ? '#1f2937' : '#475569';
+  const light = theme.dark ? '#334155' : '#64748b';
+  const label = (
+    <text x={8} y={Math.min(h / 2 + 3.5, 15)} fontSize={9} fontWeight={600} fill="#e2e8f0">
+      {trunc(it.label, 30)}
+    </text>
+  );
+  switch (it.kind) {
+    case 'patch': {
+      const n = Math.min(it.ports ?? 24, 48);
+      const perRow = n > 24 ? Math.ceil(n / 2) : n;
+      const rows = Math.ceil(n / perRow);
+      const x0 = 120;
+      const step = (w - x0 - 10) / perRow;
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill="#111827" />
+          {label}
+          {Array.from({ length: n }, (_, i) => {
+            const r = Math.floor(i / perRow);
+            const c = i % perRow;
+            const cy = rows === 1 ? h / 2 : h / 2 - 4 + r * 8;
+            return <rect key={i} x={x0 + c * step + step / 2 - 2.2} y={cy - 2.2} width={4.4} height={4.4} rx={0.8} fill="#94a3b8" />;
+          })}
+        </g>
+      );
+    }
+    case 'pdu': {
+      const n = Math.min(it.ports ?? 8, 16);
+      const x0 = 120;
+      const step = (w - x0 - 10) / n;
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill="#0f172a" />
+          {label}
+          {Array.from({ length: n }, (_, i) => (
+            <rect key={i} x={x0 + i * step + step / 2 - 4} y={h / 2 - 5} width={8} height={10} rx={1.5} fill="#1e293b" stroke="#f59e0b" strokeWidth={1} />
+          ))}
+        </g>
+      );
+    }
+    case 'cable':
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill={metal} />
+          <rect x={w * 0.18} y={h / 2 - 3.5} width={w * 0.64} height={7} rx={3.5} fill="#0f172a" />
+          <text x={8} y={h / 2 + 3.5} fontSize={9} fontWeight={600} fill="#e2e8f0">
+            Passe-câbles
+          </text>
+        </g>
+      );
+    case 'vent':
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill={metal} />
+          {Array.from({ length: 14 }, (_, i) => (
+            <rect key={i} x={110 + i * ((w - 120) / 14)} y={4} width={3} height={h - 8} rx={1.5} fill="#0f172a" />
+          ))}
+          {label}
+        </g>
+      );
+    case 'shelf':
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill="none" stroke={light} strokeDasharray="4 3" />
+          <rect x={0} y={h - 6} width={w} height={6} fill={light} />
+          <text x={8} y={h / 2 + 2} fontSize={9.5} fontWeight={600} fill={theme.dark ? '#cbd5e1' : '#e2e8f0'}>
+            {trunc(it.label, 34)}
+          </text>
+        </g>
+      );
+    case 'drawer':
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill={metal} />
+          <rect x={w / 2 - 40} y={h / 2 - 3} width={80} height={6} rx={3} fill="#0f172a" />
+          {label}
+        </g>
+      );
+    default:
+      return (
+        <g>
+          <rect width={w} height={h} rx={2} fill={metal} />
+          <text x={w / 2} y={h / 2 + 3.5} fontSize={9} fill="#cbd5e1" textAnchor="middle">
+            {trunc(it.label, 30)}
+          </text>
+        </g>
+      );
+  }
+}
+
 export function RackDiagram(props: DiagramProps & { layout: RackLayout }) {
   const { theme, layout, h, selection, project } = props;
   const { devDim } = dimFns(props);
   const anns = project.annotations.filter((a) => a.view === 'rack');
-  const usedU = (rackId: string) => [...layout.devices.values()].filter((d) => d.rackId === rackId).reduce((s, d) => s + d.units, 0);
+  const rear = layout.face === 'rear';
+  const usedU = (rackId: string) => {
+    const s = new Set<number>();
+    for (const d of layout.devices.values()) if (d.rackId === rackId) for (let k = d.u; k < d.u + d.units; k++) s.add(k);
+    for (const g of layout.items.values()) if (g.item.rackId === rackId) for (let k = g.item.u; k < g.item.u + g.item.units; k++) s.add(k);
+    return s.size;
+  };
+  const itemNode = (g: RackItemGeom, ghost: boolean) => {
+    const sel = !ghost && selection?.kind === 'rackitem' && selection.id === g.item.id;
+    return (
+      <g key={(ghost ? 'g-' : '') + g.item.id} transform={`translate(${g.x},${g.y})`} opacity={ghost ? 0.22 : 1} pointerEvents={ghost ? 'none' : undefined}>
+        <g pointerEvents="none">
+          <RackItemFace it={g.item} w={g.w} h={g.h} theme={theme} />
+        </g>
+        {!ghost && (
+          <rect
+            x={0.5}
+            y={0.5}
+            width={g.w - 1}
+            height={g.h - 1}
+            rx={2}
+            fill="transparent"
+            stroke={g.conflict ? '#ef4444' : sel ? theme.accent : 'transparent'}
+            strokeWidth={2.4}
+            style={{ cursor: h ? 'grab' : undefined }}
+            onPointerDown={h?.itemDown ? (e) => h.itemDown!(e, g.item.id) : undefined}
+          />
+        )}
+      </g>
+    );
+  };
   return (
     <g fontFamily={FONT}>
       <Annotations items={anns} theme={theme} h={h} selection={selection} layer="zone" />
@@ -495,6 +620,7 @@ export function RackDiagram(props: DiagramProps & { layout: RackLayout }) {
           <g key={g.rack.id}>
             <text x={g.x + g.w / 2} y={g.y - 14} fontSize={15} fontWeight={700} fill={theme.text} textAnchor="middle">
               {g.rack.name}
+              {rear ? ' — arrière' : ''}
             </text>
             <text x={g.x + g.w / 2} y={g.y + 2} fontSize={10.5} fill={theme.muted} textAnchor="middle">
               {`${g.rack.units}U · ${used}U occupés · ${g.rack.units - used}U libres${g.rack.zone ? ' · ' + g.rack.zone : ''}`}
@@ -521,11 +647,16 @@ export function RackDiagram(props: DiagramProps & { layout: RackLayout }) {
           </g>
         );
       })}
+      {layout.ghosts.map((g) => itemNode(g, true))}
+      {[...layout.items.values()].map((g) => itemNode(g, false))}
       {[...layout.devices.values()].map((dg) => {
         const d = dg.device;
         const sel = selection?.kind === 'device' && selection.id === d.id;
         const col = theme.role[d.role];
         const big = dg.units >= 2;
+        // face arrière : connecteurs colorés par type de signal
+        const ports = d.ports.slice(0, 40);
+        const cStep = Math.min(9, (dg.w - 150) / Math.max(1, ports.length));
         return (
           <g
             key={d.id}
@@ -541,31 +672,42 @@ export function RackDiagram(props: DiagramProps & { layout: RackLayout }) {
               width={dg.w - 1}
               height={dg.h - 1}
               rx={3}
-              fill={theme.card}
+              fill={rear ? (theme.dark ? '#1e293b' : '#e2e8f0') : theme.card}
               stroke={dg.conflict ? '#ef4444' : sel ? theme.accent : theme.cardBorder}
               strokeWidth={dg.conflict || sel ? 2.4 : 1}
               style={{ cursor: h ? 'grab' : undefined }}
               onPointerDown={h?.devDown ? (e) => h.devDown!(e, d.id) : undefined}
             />
-            <g pointerEvents="none">
-              <rect x={0.5} y={0.5} width={6} height={dg.h - 1} fill={col} />
-              <DeviceIcon type={d.visualType} x={14} y={dg.h / 2 - (big ? 12 : 8)} size={big ? 24 : 16} color={col} />
-              <text x={big ? 46 : 38} y={big ? dg.h / 2 - 2 : dg.h / 2 + 4} fontSize={big ? 12.5 : 11} fontWeight={700} fill={theme.text}>
-                {trunc(d.name, big ? 26 : 22)}
-              </text>
-              {big ? (
-                <text x={46} y={dg.h / 2 + 13} fontSize={10} fill={theme.muted}>
-                  {trunc(`${d.brand} ${d.model}`, 34)}
+            {rear ? (
+              <g pointerEvents="none">
+                <text x={8} y={big ? 15 : dg.h / 2 + 3.5} fontSize={10} fontWeight={700} fill={theme.text}>
+                  {trunc(d.name, 20)}
                 </text>
-              ) : (
-                <text x={dg.w - 52} y={dg.h / 2 + 4} fontSize={9.5} fill={theme.muted} textAnchor="end">
-                  {trunc(d.model, 14)}
+                {ports.map((pt, i) => (
+                  <circle key={pt.id} cx={dg.w - 10 - (ports.length - 1 - i) * cStep} cy={big ? dg.h / 2 + 6 : dg.h / 2} r={Math.min(3.2, cStep / 2 - 0.6)} fill={sig(pt.signalType).color} />
+                ))}
+              </g>
+            ) : (
+              <g pointerEvents="none">
+                <rect x={0.5} y={0.5} width={6} height={dg.h - 1} fill={col} />
+                <DeviceIcon type={d.visualType} x={14} y={dg.h / 2 - (big ? 12 : 8)} size={big ? 24 : 16} color={col} />
+                <text x={big ? 46 : 38} y={big ? dg.h / 2 - 2 : dg.h / 2 + 4} fontSize={big ? 12.5 : 11} fontWeight={700} fill={theme.text}>
+                  {trunc(d.name, big ? 26 : 22)}
                 </text>
-              )}
-              <text x={dg.w - 8} y={big ? 15 : dg.h / 2 + 4} fontSize={9} fontWeight={700} fill={dg.conflict ? '#ef4444' : theme.faint} textAnchor="end">
-                {dg.units > 1 ? `U${dg.u}–${dg.u + dg.units - 1}` : `U${dg.u}`}
-              </text>
-            </g>
+                {big ? (
+                  <text x={46} y={dg.h / 2 + 13} fontSize={10} fill={theme.muted}>
+                    {trunc(`${d.brand} ${d.model}`, 34)}
+                  </text>
+                ) : (
+                  <text x={dg.w - 52} y={dg.h / 2 + 4} fontSize={9.5} fill={theme.muted} textAnchor="end">
+                    {trunc(d.model, 14)}
+                  </text>
+                )}
+                <text x={dg.w - 8} y={big ? 15 : dg.h / 2 + 4} fontSize={9} fontWeight={700} fill={dg.conflict ? '#ef4444' : theme.faint} textAnchor="end">
+                  {dg.units > 1 ? `U${dg.u}–${dg.u + dg.units - 1}` : `U${dg.u}`}
+                </text>
+              </g>
+            )}
           </g>
         );
       })}

@@ -1,8 +1,11 @@
 // Application de bureau Synoptique (macOS) : fenêtre Electron qui charge le build Vite.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { startBridge } = require('./bridge.cjs');
 const path = require('node:path');
 
 const DEV_URL = process.env.SYNOPTIQUE_DEV_URL; // ex. http://localhost:5173 pour le développement
+
+let mainWindow = null;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -12,7 +15,7 @@ function createWindow() {
     minHeight: 650,
     title: 'Synoptique',
     backgroundColor: '#0f172a',
-    webPreferences: { contextIsolation: true, sandbox: true },
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
 
   // Les liens externes (page de téléchargement d'une mise à jour…) s'ouvrent dans le navigateur.
@@ -28,11 +31,17 @@ function createWindow() {
     }
   });
 
+  mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
 app.setName('Synoptique');
+// Profil séparé (tests, démonstrations) : SYNOPTIQUE_USER_DATA=/chemin
+if (process.env.SYNOPTIQUE_USER_DATA) app.setPath('userData', process.env.SYNOPTIQUE_USER_DATA);
 app.whenReady().then(() => {
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'appMenu' },
@@ -42,6 +51,8 @@ app.whenReady().then(() => {
     { role: 'windowMenu' },
   ]));
   createWindow();
+  // Passerelle pour le plugin Claude (outils « Synoptique »)
+  startBridge({ app, ipcMain, getWindow: () => mainWindow ?? (createWindow(), mainWindow) });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

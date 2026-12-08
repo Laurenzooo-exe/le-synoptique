@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Annotation, CatalogItem, Selection, SignalTypeId, ViewId } from './types';
+import type { Annotation, CatalogItem, Selection, SignalTypeId, ViewId, Density } from './types';
 import { currentProject, redo, undo, updateProject, useApp } from './store/store';
 import { DiagramCanvas, type CanvasApi } from './views/DiagramCanvas';
 import type { HoverTarget } from './views/Diagrams';
@@ -13,8 +13,12 @@ import { CatalogEditor } from './components/CatalogEditor';
 import { ExportPdfDialog } from './components/ExportPdfDialog';
 import { Icon, Toast } from './components/ui';
 import { UpdateBanner } from './components/UpdateBanner';
+import { HomePage, type ModuleTarget } from './components/HomePage';
+import { RackDetails, RackSidebar } from './components/RackModule';
+import { autoRack, placeDevice } from './lib/rack';
+import { installBridge, OPEN_EVENT } from './lib/bridge';
 import { autoLayout } from './lib/layout';
-import { download, effectiveStatus, devMap, findPort, instantiate, signalChain, slug, toCsv, uid } from './lib/model';
+import { rackUnits, download, effectiveStatus, devMap, findPort, instantiate, signalChain, slug, toCsv, uid } from './lib/model';
 import { renderViewSvg, svgToPng } from './export/render';
 import { sig, STATUS_LABEL } from './data/signals';
 
@@ -33,6 +37,9 @@ export default function App() {
       /* ignore */
     }
   };
+  // L'app s'ouvre sur la page d'accueil
+  const [screen, setScreen] = useState<'home' | 'editor'>('home');
+  const [activeRack, setActiveRack] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [hover, setHover] = useState<HoverTarget>(null);
   const [emph, setEmph] = useState<SignalTypeId | null>(null);
@@ -50,6 +57,21 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
+  // Plugin Claude : un projet créé ou demandé par Claude s'ouvre directement
+  useEffect(() => {
+    installBridge();
+    const onOpen = (e: Event) => {
+      const by = (e as CustomEvent<{ by?: string }>).detail?.by;
+      setModal(null);
+      setView('flow');
+      setScreen('editor');
+      setTimeout(() => canvas.current?.fit(), 80);
+      if (by) toast('Projet créé par Claude — vérifiez le synoptique, le patch et les baies');
+    };
+    window.addEventListener(OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_EVENT, onOpen);
+  }, [toast]);
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', prefs.dark);
   }, [prefs.dark]);
@@ -61,7 +83,7 @@ export default function App() {
 
   // chaîne de signal : survol d'un câble, sinon sélection
   const highlight = useMemo(() => {
-    const t = hover?.kind === 'conn' ? hover : selection && selection.kind !== 'annotation' ? selection : null;
+    const t = hover?.kind === 'conn' ? hover : selection && (selection.kind === 'device' || selection.kind === 'conn') ? selection : null;
     if (!t) return null;
     return signalChain(project, t);
   }, [hover, selection, project]);
@@ -79,6 +101,8 @@ export default function App() {
       }));
     } else if (selection.kind === 'conn') {
       updateProject((p) => ({ ...p, connections: p.connections.filter((c) => c.id !== selection.id) }));
+    } else if (selection.kind === 'rackitem') {
+      updateProject((p) => ({ ...p, rackItems: (p.rackItems ?? []).filter((i) => i.id !== selection.id) }));
     } else {
       updateProject((p) => ({ ...p, annotations: p.annotations.filter((a) => a.id !== selection.id) }));
     }
@@ -88,7 +112,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || modal) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || modal || screen === 'home') return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -109,10 +133,11 @@ export default function App() {
       else if (!mod && e.key.toLowerCase() === 'a') setModal('add');
       else if (!mod && e.key === '1') setView('patch');
       else if (!mod && e.key === '2') setView('flow');
+      else if (!mod && e.key === '3') setView('rack');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [deleteSelection, modal]);
+  }, [deleteSelection, modal, screen]);
 
   const addDevice = (c: CatalogItem) => {
     const d = instantiate(c);
@@ -131,16 +156,33 @@ export default function App() {
     const base = c.model;
     const count = project.devices.filter((x) => x.catalogId === c.id).length;
     d.name = count ? `${base} ${count + 1}` : base;
-    updateProject((p) => ({ ...p, devices: [...p.devices, d] }));
+    // module Baies : l'équipement rackable est placé directement dans la baie active
+    updateProject((p) => {
+      const next = { ...p, devices: [...p.devices, d] };
+      return view === 'rack' && rackUnits(d) > 0 ? placeDevice(next, d.id, activeRack ?? undefined) : next;
+    });
     setSelection({ kind: 'device', id: d.id });
     setModal(null);
     toast(`${c.brand} ${c.model} ajouté — glissez depuis un port (vue Patch) pour câbler`);
   };
 
   const autoRoute = () => {
+    if (view === 'rack') {
+      updateProject((p) => autoRack(p));
+      setTimeout(() => canvas.current?.fit(), 30);
+      return toast('Équipements rangés en baie par zone et par famille');
+    }
     updateProject((p) => autoLayout(p, view, prefs.display));
     setTimeout(() => canvas.current?.fit(), 30);
     toast('Blocs réalignés gauche → droite et câblage recalculé');
+  };
+
+  // Nouvelle densité : les deux schémas sont réorganisés avec le nouvel espacement (annulable).
+  const applyDensity = (density: Density) => {
+    const display = { ...prefs.display, density };
+    updateProject((p) => autoLayout(autoLayout(p, 'patch', display), 'flow', display));
+    setTimeout(() => canvas.current?.fit(), 30);
+    toast(`Densité « ${density === 'compact' ? 'Compact' : density === 'normal' ? 'Normal' : 'Aéré'} » appliquée — Ctrl+Z pour annuler`);
   };
 
   const addAnnotation = (kind: Annotation['kind']) => {
@@ -192,9 +234,40 @@ export default function App() {
     return project.connections.filter((c) => effectiveStatus(c, devs) === 'alert').length;
   }, [project]);
 
+  const openModule = (t: ModuleTarget) => {
+    setView(t.view);
+    setModal(t.modal ?? null);
+    setScreen('editor');
+    setTimeout(() => canvas.current?.fit(), 60);
+  };
+
+  if (screen === 'home')
+    return (
+      <>
+        <HomePage onOpen={openModule} toast={toast} />
+        <Toast msg={toastMsg} />
+        <UpdateBanner />
+      </>
+    );
+
   return (
     <div className="flex h-full flex-col">
-      <TopBar view={view} setView={setView} onOpenPatch={() => setModal('patch')} onOpenCatalog={() => setModal('catalog')} onExport={doExport} toast={toast} />
+      <TopBar
+        view={view}
+        setView={setView}
+        onOpenPatch={() => setModal('patch')}
+        onOpenCatalog={() => setModal('catalog')}
+        onExport={doExport}
+        onHome={() => {
+          setModal(null);
+          setScreen('home');
+        }}
+        toast={toast}
+      />
+      <div className="flex min-h-0 flex-1">
+      {view === 'rack' && (
+        <RackSidebar project={project} activeRack={activeRack} setActiveRack={setActiveRack} setSelection={setSelection} toast={toast} onExportPdf={() => setModal('pdf')} />
+      )}
       <main className="relative min-h-0 flex-1 overflow-hidden">
         <DiagramCanvas
           ref={canvas}
@@ -217,7 +290,7 @@ export default function App() {
         {/* titre de vue */}
         <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
           <div className="panel pointer-events-auto px-3 py-1.5">
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">{view === 'patch' ? 'Vue Patch E/S & blocs techniques' : 'Schéma visuel & flux'}</div>
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">{view === 'patch' ? 'Vue Patch E/S & blocs techniques' : view === 'flow' ? 'Schéma visuel & flux' : `Baies — face ${prefs.display.rackFace === 'rear' ? 'arrière' : 'avant'}`}</div>
             <div className="text-[12px] text-slate-600 dark:text-slate-300">
               {project.devices.length} équipements · {project.connections.length} liaisons · {project.sources.length} sources
             </div>
@@ -246,7 +319,7 @@ export default function App() {
 
         {/* inspecteur */}
         <div className="pointer-events-none absolute bottom-28 right-3 top-3 flex flex-col justify-start">
-          <Inspector project={project} selection={selection} setSelection={setSelection} onClose={() => setSelection(null)} />
+          {view !== 'rack' && <Inspector project={project} selection={selection} setSelection={setSelection} onClose={() => setSelection(null)} />}
         </div>
 
         {/* bas : barre d'outils + légende */}
@@ -264,8 +337,9 @@ export default function App() {
             onAutoRoute={autoRoute}
             onAddZone={() => addAnnotation('zone')}
             onAddNote={() => addAnnotation('note')}
+            onDensity={applyDensity}
           />
-          {usedSignals.length > 0 && (
+          {view !== 'rack' && usedSignals.length > 0 && (
             <Legend
               used={usedSignals}
               hidden={hidden}
@@ -283,6 +357,8 @@ export default function App() {
           )}
         </div>
       </main>
+      {view === 'rack' && <RackDetails project={project} selection={selection} setSelection={setSelection} activeRack={activeRack} />}
+      </div>
 
       {modal === 'add' && <AddDeviceDialog onClose={() => setModal(null)} onPick={addDevice} />}
       {modal === 'patch' && <PatchNomenclature project={project} onClose={() => setModal(null)} toast={toast} onLocate={locate} />}

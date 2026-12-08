@@ -11,9 +11,9 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
   const [o, setO] = useState<PdfOptions>({
     format: 'a4',
     orientation: 'landscape',
-    content: 'full',
+    content: view === 'rack' ? 'active' : 'full',
     activeView: view,
-    include: { flow: true, patch: true, sources: true, patchlist: true, devices: true },
+    include: { flow: true, patch: true, racks: true, sources: true, patchlist: true, devices: true },
     title: project.name,
     client: [project.client, project.location].filter(Boolean).join(' — '),
     author: project.author,
@@ -104,11 +104,12 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
             <span className="label">Contenu</span>
             <Seg value={o.content} options={[['active', 'Vue active'], ['full', 'Dossier complet']]} on={(v) => set('content', v)} />
             {o.content === 'active' ? (
-              <p className="text-[12px] text-slate-500">Page unique : {view === 'flow' ? 'Schéma visuel & flux' : 'Vue Patch E/S'}.</p>
+              <p className="text-[12px] text-slate-500">{view === 'rack' ? 'Baies : faces avant et arrière + bilan (U, puissance, poids).' : `Page unique : ${view === 'flow' ? 'Schéma visuel & flux' : 'Vue Patch E/S'}.`}</p>
             ) : (
               <div className="space-y-1.5 pt-1">
                 <Check k="flow" label="Schéma visuel & flux" />
                 <Check k="patch" label="Vue Patch E/S & blocs techniques" />
+                <Check k="racks" label="Élévation des baies + bilan" />
                 <Check k="sources" label="Nomenclature des sources" />
                 <Check k="patchlist" label="Nomenclature transmissions / Patchlist E/S" />
                 <Check k="devices" label="Liste du matériel" />
