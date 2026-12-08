@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - run: npm run dist:mac
       - run: npm run build:plugin
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             release/*.dmg
