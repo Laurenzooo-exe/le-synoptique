@@ -86,6 +86,10 @@ export interface CatalogItem {
   visualType: VisualType;
   description: string;
   ports: PortDef[];
+  /** Fiche ajoutée par le plugin Claude : document technique d'origine (URL ou nom du fichier fourni) */
+  source?: string;
+  addedBy?: string;
+  addedAt?: string;
 }
 
 export interface Point {

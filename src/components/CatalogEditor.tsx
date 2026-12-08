@@ -187,6 +187,19 @@ export function CatalogEditor({ onClose, toast }: { onClose: () => void; toast: 
                 <span className="label">Description</span>
                 <textarea className="input h-14 py-1" value={sel.description} onChange={(e) => upItem({ description: e.target.value })} />
               </label>
+              {(sel.addedBy || sel.source) && (
+                <div className="col-span-2 text-[11px] text-slate-500 lg:col-span-4">
+                  {sel.addedBy && <>Fiche ajoutée par {sel.addedBy}{sel.addedAt ? ` le ${sel.addedAt}` : ''}. </>}
+                  {sel.source &&
+                    (/^https?:\/\//.test(sel.source) ? (
+                      <a className="text-sky-600 underline" href={sel.source} target="_blank" rel="noreferrer">
+                        Source : {sel.source}
+                      </a>
+                    ) : (
+                      <>Source : {sel.source}</>
+                    ))}
+                </div>
+              )}
             </div>
             <datalist id="cat-list">
               {[...new Set(catalog.map((c) => c.category))].map((c) => (

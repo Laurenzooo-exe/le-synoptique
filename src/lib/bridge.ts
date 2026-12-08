@@ -1,7 +1,10 @@
 // Côté interface : répond aux demandes du plugin Claude transmises par l'app Mac (electron/bridge.cjs).
-// Le plugin peut lire le catalogue et les projets, et AJOUTER un projet ; il ne peut ni modifier ni supprimer l'existant.
+// Le plugin peut lire le catalogue et les projets, AJOUTER un projet, une fiche au catalogue,
+// ou des équipements au projet ouvert ; il ne peut ni modifier ni supprimer l'existant.
 import type { Project } from '../types';
-import { addProject, selectProject, store } from '../store/store';
+import { addProject, currentProject, selectProject, setCatalog, store, updateProject } from '../store/store';
+import { validateCatalogItem, type CatalogItemInput } from './catalogItem';
+import { addToProject, projectSummary, type AddSpec } from './projectSpec';
 import { APP_VERSION } from './updates';
 
 declare global {
@@ -11,6 +14,9 @@ declare global {
 }
 
 export const OPEN_EVENT = 'synoptique:open-project';
+/** Notification affichée dans l'app (toast) ; reveal = afficher l'éditeur sur le projet modifié */
+export const NOTICE_EVENT = 'synoptique:notice';
+const notice = (message: string, reveal = false) => window.dispatchEvent(new CustomEvent(NOTICE_EVENT, { detail: { message, reveal } }));
 
 function validProject(p: unknown): p is Project {
   const x = p as Project;
@@ -44,6 +50,28 @@ export function installBridge() {
         selectProject(id);
         window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { id } }));
         return { ok: true };
+      }
+      case 'add_catalog_item': {
+        const { item, warnings } = validateCatalogItem(params.item as CatalogItemInput, s.catalog);
+        setCatalog([...s.catalog, item]);
+        notice(`Claude a ajouté au catalogue : ${item.brand} ${item.model}`);
+        return { id: item.id, item, warnings };
+      }
+      case 'get_current_project': {
+        const p = currentProject();
+        if (!p) throw new Error('Aucun projet ouvert');
+        return projectSummary(p);
+      }
+      case 'add_to_project': {
+        const p = currentProject();
+        if (!p) throw new Error('Aucun projet ouvert');
+        if (params.projectId && params.projectId !== p.id) throw new Error(`Le projet ouvert a changé (${p.name}) : relire get_current_project`);
+        const report = addToProject(p, params as unknown as AddSpec, s.catalog, s.prefs.display);
+        if (!report.added.length && !report.connections.length) return { ...report, project: undefined };
+        updateProject(() => report.project); // une seule étape d'historique : Ctrl+Z annule tout l'ajout
+        notice(`Claude a ajouté ${report.added.length} équipement(s) et ${report.connections.length} liaison(s) — Ctrl+Z pour annuler`, true);
+        const { project: _p, ...rest } = report;
+        return { projectId: p.id, projectName: p.name, ...rest };
       }
       default:
         throw new Error(`Méthode inconnue : ${method}`);

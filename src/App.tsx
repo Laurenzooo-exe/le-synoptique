@@ -16,7 +16,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { HomePage, type ModuleTarget } from './components/HomePage';
 import { RackDetails, RackSidebar } from './components/RackModule';
 import { autoRack, placeDevice } from './lib/rack';
-import { installBridge, OPEN_EVENT } from './lib/bridge';
+import { installBridge, NOTICE_EVENT, OPEN_EVENT } from './lib/bridge';
 import { autoLayout } from './lib/layout';
 import { rackUnits, download, effectiveStatus, devMap, findPort, instantiate, signalChain, slug, toCsv, uid } from './lib/model';
 import { renderViewSvg, svgToPng } from './export/render';
@@ -68,8 +68,21 @@ export default function App() {
       setTimeout(() => canvas.current?.fit(), 80);
       if (by) toast('Projet créé par Claude — vérifiez le synoptique, le patch et les baies');
     };
+    const onNotice = (e: Event) => {
+      const { message, reveal } = (e as CustomEvent<{ message: string; reveal?: boolean }>).detail;
+      if (reveal) {
+        setModal(null);
+        setScreen('editor');
+        setTimeout(() => canvas.current?.fit(), 80);
+      }
+      toast(message);
+    };
     window.addEventListener(OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(NOTICE_EVENT, onNotice);
+    return () => {
+      window.removeEventListener(OPEN_EVENT, onOpen);
+      window.removeEventListener(NOTICE_EVENT, onNotice);
+    };
   }, [toast]);
 
   useEffect(() => {

@@ -36640,7 +36640,7 @@ var StdioServerTransport = class {
 };
 
 // mcp/server.ts
-import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -38529,6 +38529,9 @@ function generateSources(project) {
   }
   return out;
 }
+function slug(s) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+}
 
 // src/views/geometry.ts
 var SPACING = {
@@ -38919,6 +38922,114 @@ function catalogSummary(c) {
   };
 }
 
+// src/lib/catalogItem.ts
+var VISUAL_TYPE_IDS = [
+  "video-mixer",
+  "control-surface",
+  "camera",
+  "camera-studio",
+  "ptz",
+  "cam-controller",
+  "ccu",
+  "audio-console",
+  "stagebox",
+  "dsp",
+  "microphone",
+  "ceiling-mic",
+  "wireless",
+  "conference",
+  "amplifier",
+  "speaker",
+  "display",
+  "projector",
+  "presentation",
+  "recorder",
+  "codec",
+  "switch",
+  "router",
+  "converter",
+  "matrix",
+  "control",
+  "touchpanel",
+  "intercom",
+  "sync",
+  "power",
+  "monitor",
+  "computer",
+  "streaming",
+  "generic"
+];
+var FORM_FACTORS = ['Rack 19"', "Bo\xEEtier compact", "Pupitre", "Bureau", "Table", "Cam\xE9ra", "PTZ", "Micro", "Plafonnier", "Enceinte", "Mural", "\xC9cran", "Vid\xE9oprojecteur", "Barre", "PC", "Portable"];
+var DIRS = ["in", "out", "bidir"];
+function validateCatalogItem(input2, existing) {
+  const warnings = [];
+  const str = (v) => typeof v === "string" ? v.trim() : "";
+  const brand = str(input2.brand);
+  const model = str(input2.model);
+  if (!brand || !model) throw new Error("Marque et mod\xE8le obligatoires");
+  const dup = existing.find((c) => c.brand.toLowerCase() === brand.toLowerCase() && c.model.toLowerCase() === model.toLowerCase());
+  if (dup) throw new Error(`D\xE9j\xE0 au catalogue : ${dup.brand} ${dup.model} (${dup.id})`);
+  let visualType = str(input2.visualType);
+  if (!VISUAL_TYPE_IDS.includes(visualType)) {
+    warnings.push(`Type visuel \xAB ${input2.visualType} \xBB inconnu : \xAB generic \xBB utilis\xE9`);
+    visualType = "generic";
+  }
+  if (!Array.isArray(input2.ports) || !input2.ports.length) throw new Error("La fiche doit d\xE9crire au moins un port");
+  const ids = /* @__PURE__ */ new Set();
+  const ports = [];
+  input2.ports.forEach((p, i) => {
+    const label = str(p.label) || `Port ${i + 1}`;
+    const direction = str(p.direction);
+    if (!DIRS.includes(direction)) throw new Error(`Port \xAB ${label} \xBB : sens \xAB ${p.direction} \xBB invalide (in, out ou bidir)`);
+    const signalType = str(p.signalType);
+    if (!SIGNAL_MAP[signalType]) throw new Error(`Port \xAB ${label} \xBB : signal \xAB ${p.signalType} \xBB inconnu (${Object.keys(SIGNAL_MAP).join(", ")})`);
+    let id2 = slug(str(p.id) || `${label}-${direction}`) || `p-${i + 1}`;
+    if (ids.has(id2)) {
+      let n = 2;
+      while (ids.has(`${id2}-${n}`)) n++;
+      id2 = `${id2}-${n}`;
+    }
+    ids.add(id2);
+    const port = { id: id2, label, direction, signalType, connector: str(p.connector) || SIGNAL_MAP[signalType].cable || "" };
+    if (str(p.notes)) port.notes = str(p.notes);
+    ports.push(port);
+  });
+  if (!ports.some((p) => p.signalType === "power")) warnings.push("Aucune alimentation d\xE9crite : \xE0 compl\xE9ter si l'appareil est aliment\xE9 sur secteur");
+  const formFactor = str(input2.formFactor) || "Bo\xEEtier compact";
+  const isRack = /rack/i.test(formFactor);
+  let uHeight = Number.isFinite(input2.uHeight) ? Math.max(0, Math.round(input2.uHeight)) : isRack ? 1 : 0;
+  if (isRack && !uHeight) {
+    uHeight = 1;
+    warnings.push("Format rack sans hauteur : 1U par d\xE9faut");
+  }
+  if (!isRack) uHeight = 0;
+  const taken = new Set(existing.map((c) => c.id));
+  let id = slug(str(input2.id) || `${brand}-${model}`) || "item";
+  if (taken.has(id)) {
+    let n = 2;
+    while (taken.has(`${id}-${n}`)) n++;
+    id = `${id}-${n}`;
+  }
+  const item2 = {
+    id,
+    brand,
+    model,
+    category: str(input2.category) || "Divers",
+    subcategory: str(input2.subcategory),
+    formFactor,
+    uHeight,
+    defaultLocation: str(input2.defaultLocation) || "R\xE9gie",
+    visualType,
+    description: str(input2.description),
+    ports,
+    addedBy: "Claude",
+    addedAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+  };
+  if (str(input2.source)) item2.source = str(input2.source);
+  else warnings.push("Aucune source indiqu\xE9e pour la fiche");
+  return { item: item2, warnings };
+}
+
 // src/lib/audit.ts
 var has = (it, sigs, dir) => it.ports.some((p) => sigs.includes(p.signalType) && (!dir || p.direction === dir || p.direction === "bidir"));
 function pick2(catalog2, test, max = 3) {
@@ -39021,6 +39132,9 @@ function bridgeInfo() {
   }
   return null;
 }
+var OLD_APP = "L'app Synoptique ouverte est trop ancienne pour cette fonction : installez la mise \xE0 jour 1.0.4 ou plus (bandeau \xAB Installer et red\xE9marrer \xBB dans l'app), puis r\xE9essayez.";
+var isOld = (m) => /Méthode inconnue/.test(m);
+var appError = (m) => m === "APP_CLOSED" ? "L'app Synoptique est ferm\xE9e : l'ouvrir sur le projet voulu, puis r\xE9essayer." : isOld(m) ? OLD_APP : m;
 async function callApp(method, params = {}) {
   const b = bridgeInfo();
   if (!b) throw new Error("APP_CLOSED");
@@ -39046,13 +39160,51 @@ async function appOnline() {
     return null;
   }
 }
+var PENDING_FILE = join(EXPORT_DIR, "catalogue-en-attente.json");
+function pendingItems() {
+  try {
+    const j = JSON.parse(readFileSync(PENDING_FILE, "utf8"));
+    return Array.isArray(j) ? j : [];
+  } catch {
+    return [];
+  }
+}
+function savePending(items) {
+  if (!items.length) {
+    if (existsSync(PENDING_FILE)) unlinkSync(PENDING_FILE);
+    return;
+  }
+  mkdirSync(EXPORT_DIR, { recursive: true });
+  writeFileSync(PENDING_FILE, JSON.stringify(items, null, 2));
+}
+async function syncPending() {
+  const pending = pendingItems();
+  if (!pending.length) return [];
+  const left = [];
+  const done = [];
+  for (const it of pending) {
+    try {
+      await callApp("add_catalog_item", { item: it });
+      done.push(`${it.brand} ${it.model}`);
+    } catch (e) {
+      const m = e.message;
+      if (m === "APP_CLOSED" || isOld(m)) return done;
+      if (/Déjà au catalogue/.test(m)) done.push(`${it.brand} ${it.model} (d\xE9j\xE0 pr\xE9sent)`);
+      else left.push(it);
+    }
+  }
+  savePending(left);
+  return done;
+}
 async function catalog() {
   try {
+    const synced = await syncPending();
     const items = await callApp("get_catalog");
-    if (Array.isArray(items) && items.length) return { items, source: "app" };
+    if (Array.isArray(items) && items.length) return { items, source: "app", ...synced.length ? { synced } : {} };
   } catch {
   }
-  return { items: DEFAULT_CATALOG, source: "d\xE9faut" };
+  const pending = pendingItems();
+  return { items: [...DEFAULT_CATALOG, ...pending.filter((p) => !DEFAULT_CATALOG.some((c) => c.id === p.id))], source: "d\xE9faut" };
 }
 var norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 function search(items, query, category, limit = 15) {
@@ -39072,17 +39224,26 @@ function search(items, query, category, limit = 15) {
   }).filter((x) => words.length ? x.score > 0 : x.score > -100).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => catalogSummary(x.c));
 }
 var text = (o) => ({ content: [{ type: "text", text: typeof o === "string" ? o : JSON.stringify(o, null, 2) }] });
-var slug = (s) => norm(s).replace(/ /g, "-").slice(0, 60) || "projet";
+var slug2 = (s) => norm(s).replace(/ /g, "-").slice(0, 60) || "projet";
 var INSTRUCTIONS = `Synoptique con\xE7oit des dossiers techniques audiovisuels (broadcast, live, int\xE9gration) : synoptique de flux, patch E/S, nomenclature des sources et des liaisons, \xE9l\xE9vation des baies.
 
-D\xE9roul\xE9 \xE0 suivre pour concevoir un projet :
+A. Concevoir un nouveau projet :
 1. Demander le nom du projet, le client / lieu, puis la liste du mat\xE9riel (et les zones : plateau, r\xE9gie, salle\u2026).
-2. Retrouver chaque \xE9quipement dans le catalogue avec search_catalog. Ne jamais inventer de r\xE9f\xE9rence : si un mod\xE8le est absent, proposer l'\xE9quivalent le plus proche et le signaler.
+2. Retrouver chaque \xE9quipement dans le catalogue avec search_catalog. Ne jamais inventer de r\xE9f\xE9rence : si un mod\xE8le est absent, proposer l'\xE9quivalent le plus proche, ou proposer de l'ajouter au catalogue (voir B).
 3. Appeler audit_equipment et pr\xE9senter clairement le mat\xE9riel critique manquant et les recommandations, avec les r\xE9f\xE9rences propos\xE9es.
 4. Pr\xE9senter le r\xE9capitulatif final (\xE9quipements, zones, liaisons principales) et ATTENDRE la confirmation explicite de l'utilisateur.
 5. Seulement apr\xE8s confirmation : create_project, avec les liaisons logiques (sources \u2192 m\xE9langeur \u2192 enregistreurs / diffusion, audio, r\xE9seau, synchro). Rendre compte des avertissements et des alertes renvoy\xE9s.
-L'utilisateur exporte lui-m\xEAme le PDF depuis l'app. Les outils n'effacent ni ne modifient jamais un projet existant.`;
-var server = new McpServer({ name: "synoptique", version: true ? "1.0.3" : "1.0.0" }, { instructions: INSTRUCTIONS });
+
+B. Ajouter un nouvel \xE9quipement (cha\xEEne en deux temps, deux confirmations) :
+1. Obtenir la fiche technique : soit l'utilisateur la fournit (PDF, texte, lien) et on l'analyse ; soit on cherche soi-m\xEAme sur internet un document FIABLE (site du constructeur ou fiche technique officielle en priorit\xE9 ; \xE9viter revendeurs et forums) et on donne le lien.
+2. V\xE9rifier avec search_catalog que l'\xE9quipement n'existe pas d\xE9j\xE0.
+3. Pr\xE9senter la fiche propos\xE9e : marque, mod\xE8le, cat\xE9gorie, format / hauteur en U, type visuel, liste des ports (sens, signal, connecteur), alimentation, et la source. Signaler ce qui est incertain. ATTENDRE la confirmation.
+4. Apr\xE8s confirmation : add_catalog_item (avec la source). L'\xE9quipement rejoint le catalogue de l'app.
+5. Puis, pour le placer dans le sch\xE9ma en cours : get_current_project, proposer la zone, le nom et les liaisons avec les \xE9quipements existants (ports libres), ATTENDRE la confirmation, puis add_to_project. Rien n'est d\xE9plac\xE9 ni supprim\xE9 ; l'utilisateur peut annuler avec Ctrl+Z.
+Si le projet ouvert n'est pas le bon, demander \xE0 l'utilisateur de l'ouvrir dans l'app (ou utiliser list_projects).
+
+L'utilisateur exporte lui-m\xEAme le PDF depuis l'app. Les outils n'effacent ni ne modifient jamais un \xE9quipement ou une liaison existants.`;
+var server = new McpServer({ name: "synoptique", version: true ? "1.0.4" : "1.0.0" }, { instructions: INSTRUCTIONS });
 server.registerTool(
   "synoptique_status",
   {
@@ -39206,12 +39367,105 @@ server.registerTool(
     } catch (e) {
       const msg = e.message;
       mkdirSync(EXPORT_DIR, { recursive: true });
-      const file2 = join(EXPORT_DIR, `${slug(report.project.name)}-${Date.now().toString(36)}.synoptique.json`);
+      const file2 = join(EXPORT_DIR, `${slug2(report.project.name)}-${Date.now().toString(36)}.synoptique.json`);
       writeFileSync(file2, JSON.stringify(report.project, null, 2));
       return text({
         ...summary,
         livraison: `${msg === "APP_CLOSED" ? "App Synoptique ferm\xE9e" : `App injoignable (${msg})`} : projet enregistr\xE9 dans ${file2}. Ouvrir Synoptique \u2192 Accueil \u2192 Importer, puis choisir ce fichier.`
       });
+    }
+  }
+);
+var portSchema = external_exports.object({
+  id: external_exports.string().optional().describe("Identifiant court (ex. sdi-in-1) ; g\xE9n\xE9r\xE9 sinon"),
+  label: external_exports.string().describe("Libell\xE9 tel que sur la face de l\u2019appareil (ex. \xAB SDI IN 1 \xBB, \xAB LAN \xBB, \xAB Secteur \xBB)"),
+  direction: external_exports.enum(["in", "out", "bidir"]),
+  signalType: external_exports.enum(SIGNALS.map((s) => s.id)).describe("Type de signal ; \xAB power \xBB pour l\u2019alimentation"),
+  connector: external_exports.string().optional().describe("Connecteur (BNC 75\u03A9, XLR 3, RJ45, IEC C13, HDMI type A\u2026)"),
+  notes: external_exports.string().optional()
+});
+server.registerTool(
+  "add_catalog_item",
+  {
+    title: "Ajouter un \xE9quipement au catalogue",
+    description: "Ajoute une nouvelle fiche au catalogue Synoptique de l'utilisateur, \xE0 partir d'une fiche technique fournie par l'utilisateur ou trouv\xE9e sur internet (source fiable : constructeur). \xC0 n'appeler qu'apr\xE8s avoir pr\xE9sent\xE9 la fiche et obtenu la confirmation explicite de l'utilisateur. N'ajoute PAS l'\xE9quipement au projet : utiliser ensuite add_to_project. D\xE9crire tous les ports utiles, y compris l'alimentation.",
+    inputSchema: {
+      brand: external_exports.string(),
+      model: external_exports.string(),
+      category: external_exports.string().describe("Cat\xE9gorie (r\xE9utiliser celles de list_catalog_categories si possible)"),
+      subcategory: external_exports.string().optional(),
+      formFactor: external_exports.string().optional().describe(`Format : ${FORM_FACTORS.join(", ")}`),
+      uHeight: external_exports.number().int().min(0).max(20).optional().describe('Hauteur en U si format Rack 19"'),
+      defaultLocation: external_exports.string().optional().describe("Zone habituelle (R\xE9gie, Plateau, Salle\u2026)"),
+      visualType: external_exports.enum(VISUAL_TYPE_IDS).describe("Pictogramme / r\xF4le de l\u2019appareil"),
+      description: external_exports.string().optional().describe("R\xE9sum\xE9 technique court"),
+      ports: external_exports.array(portSchema).min(1),
+      source: external_exports.string().describe("URL de la fiche technique utilis\xE9e, ou \xAB fiche fournie : <nom du document> \xBB")
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+  },
+  async (args) => {
+    const input2 = args;
+    const { items } = await catalog();
+    let checked;
+    try {
+      checked = validateCatalogItem(input2, items);
+    } catch (e) {
+      return text({ ajout\u00E9: false, erreur: e.message });
+    }
+    try {
+      const r = await callApp("add_catalog_item", { item: input2 });
+      return text({ ajout\u00E9: true, catalogId: r.id, avertissements: r.warnings, suite: "Pour le placer dans le sch\xE9ma en cours : get_current_project, proposer zone et liaisons, confirmation, puis add_to_project." });
+    } catch (e) {
+      const msg = e.message;
+      if (msg !== "APP_CLOSED" && !isOld(msg)) return text({ ajout\u00E9: false, erreur: msg });
+      savePending([...pendingItems(), checked.item]);
+      if (isOld(msg))
+        return text({ ajout\u00E9: "en attente", catalogId: checked.item.id, avertissements: checked.warnings, livraison: `${OLD_APP} La fiche est gard\xE9e dans ${PENDING_FILE} et sera ajout\xE9e automatiquement apr\xE8s la mise \xE0 jour.` });
+      return text({
+        ajout\u00E9: "en attente",
+        catalogId: checked.item.id,
+        avertissements: checked.warnings,
+        livraison: `App Synoptique ferm\xE9e : fiche gard\xE9e dans ${PENDING_FILE}. Elle sera ajout\xE9e au catalogue de l'app d\xE8s qu'elle sera ouverte (et peut d\xE9j\xE0 servir dans create_project). Pour l'ajouter au sch\xE9ma en cours, ouvrir l'app.`
+      });
+    }
+  }
+);
+server.registerTool(
+  "get_current_project",
+  {
+    title: "Projet ouvert dans Synoptique",
+    description: "D\xE9crit le projet actuellement ouvert dans l'app : zones, baies, \xE9quipements (id, nom, r\xE9f\xE9rence, zone, ports libres) et liaisons. \xC0 utiliser avant add_to_project pour proposer la zone et les liaisons. N\xE9cessite l'app ouverte.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true }
+  },
+  async () => {
+    try {
+      return text(await callApp("get_current_project"));
+    } catch (e) {
+      return text(appError(e.message));
+    }
+  }
+);
+server.registerTool(
+  "add_to_project",
+  {
+    title: "Ajouter au sch\xE9ma en cours",
+    description: "Ajoute des \xE9quipements du catalogue et leurs liaisons au projet OUVERT dans l'app (synoptique, patch, nomenclature, baies). Les \xE9quipements existants ne bougent pas, les nouveaux sont plac\xE9s pr\xE8s de ceux auxquels ils sont reli\xE9s, les r\xE9f\xE9rences de liaisons continuent la num\xE9rotation. Une seule \xE9tape d'annulation (Ctrl+Z). \xC0 n'appeler qu'apr\xE8s confirmation explicite de la zone et des liaisons. N\xE9cessite l'app ouverte.",
+    inputSchema: {
+      projectId: external_exports.string().describe("id renvoy\xE9 par get_current_project (s\xE9curit\xE9 : refus si un autre projet a \xE9t\xE9 ouvert entre-temps)"),
+      devices: external_exports.array(deviceSchema).describe("Nouveaux \xE9quipements (peut \xEAtre vide pour n\u2019ajouter que des liaisons)"),
+      connections: external_exports.array(connSchema.extend({ from: external_exports.string().describe("key d\u2019un nouvel \xE9quipement OU id d\u2019un \xE9quipement existant"), to: external_exports.string().describe("key d\u2019un nouvel \xE9quipement OU id d\u2019un \xE9quipement existant") })).optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+  },
+  async (args) => {
+    await syncPending().catch(() => void 0);
+    try {
+      const r = await callApp("add_to_project", args);
+      return text(r);
+    } catch (e) {
+      return text(appError(e.message));
     }
   }
 );

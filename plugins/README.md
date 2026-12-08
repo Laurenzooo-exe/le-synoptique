@@ -12,7 +12,24 @@ Ce plugin permet de concevoir des dossiers techniques audiovisuels avec Claude. 
 4. Il présente le récapitulatif et **attend ta confirmation**.
 5. Il crée un **nouveau projet** dans l'app : synoptique de flux, patch E/S, nomenclature des sources et des liaisons (VID-001, AUD-001, NET-001…) et baies rangées automatiquement.
 
-Tu exportes ensuite toi-même le PDF depuis l'app (Exporter → PDF). Claude ne modifie ni ne supprime jamais un projet existant.
+Tu exportes ensuite toi-même le PDF depuis l'app (Exporter → PDF).
+
+## Ajouter un nouvel équipement
+
+Demande par exemple « ajoute le Blackmagic Web Presenter 4K » ou donne directement la fiche technique (PDF, texte ou lien).
+
+1. Claude analyse la fiche que tu lui donnes. Sinon, il cherche sur internet une source fiable (site du constructeur) et te donne le lien.
+2. Il te présente la fiche : format, hauteur en U, ports, connecteurs, alimentation. Il **attend ta confirmation**, puis l'ajoute à ton **catalogue**. La source est notée dans l'éditeur de catalogue.
+3. Il lit le **projet ouvert dans l'app**, puis te propose la zone et les liaisons avec le matériel existant. Après ta confirmation, il ajoute l'équipement au **schéma en cours** :
+   - l'équipement apparaît dans le synoptique, le patch, la nomenclature et les baies ;
+   - il est placé près des équipements reliés ;
+   - rien n'est déplacé ni supprimé.
+
+   **Ctrl+Z** annule l'ajout.
+
+Il faut l'app Mac 1.0.4 ou plus. Si l'app est fermée, la fiche est mise en attente dans `catalogue-en-attente.json` et rejoint le catalogue à la prochaine ouverture.
+
+Claude ne modifie ni ne supprime jamais un équipement, une liaison ou un projet existants.
 
 ## Installation
 
@@ -47,7 +64,8 @@ Puis installe le plugin :
 ## Pour les développeurs
 
 - `mcp/server.ts` : le serveur MCP. Il réutilise le code de l'app :
-  - `src/lib/projectSpec.ts` : construction du projet ;
+  - `src/lib/projectSpec.ts` : construction du projet et ajout au projet ouvert (`addToProject`) ;
+  - `src/lib/catalogItem.ts` : validation des fiches ajoutées par Claude ;
   - `src/lib/audit.ts` : contrôle du matériel ;
   - `src/lib/layout.ts` et `src/lib/rack.ts`.
 - Pour reconstruire le serveur et l'extension `.mcpb` :
