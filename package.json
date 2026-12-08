@@ -1,7 +1,7 @@
 {
   "name": "le-synoptique",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -56,5 +56,9 @@
       ],
       "identity": null
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Laurenzooo-exe/le-synoptique"
   }
 }

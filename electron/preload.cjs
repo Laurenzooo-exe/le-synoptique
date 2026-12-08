@@ -14,3 +14,14 @@ contextBridge.exposeInMainWorld('synoptiqueBridge', {
     });
   },
 });
+
+// Mise à jour automatique (voir electron/updater.cjs)
+contextBridge.exposeInMainWorld('synoptiqueUpdater', {
+  check: () => ipcRenderer.invoke('update:check'),
+  install(onProgress) {
+    ipcRenderer.removeAllListeners('update:progress');
+    ipcRenderer.on('update:progress', (_e, p) => onProgress && onProgress(p));
+    return ipcRenderer.invoke('update:install');
+  },
+  openPage: (url) => ipcRenderer.invoke('update:open-page', url),
+});

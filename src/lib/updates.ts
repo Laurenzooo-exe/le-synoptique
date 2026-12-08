@@ -19,10 +19,39 @@ const CHECK_EVERY_DESKTOP = 6 * 60 * 60 * 1000;
 
 export interface UpdateInfo {
   id: string;
-  /** Web : recharger la page. Bureau : ouvrir la page de téléchargement. */
-  kind: 'reload' | 'download';
+  /** Web : recharger la page. Bureau : installer automatiquement, sinon ouvrir la page de téléchargement. */
+  kind: 'reload' | 'download' | 'install';
   version?: string;
   url?: string;
+  /** Raison pour laquelle l'installation automatique est impossible */
+  reason?: string;
+  /** Passage de la version Intel à la version Apple Silicon */
+  archChange?: boolean;
+}
+
+export interface UpdateProgress {
+  phase: 'download' | 'verify' | 'install';
+  percent?: number;
+}
+
+interface DesktopCheck {
+  error?: string;
+  version: string;
+  newer: boolean;
+  url: string;
+  archChange: boolean;
+  asset: { name: string } | null;
+  selfInstall: { ok: boolean; reason?: string };
+}
+
+declare global {
+  interface Window {
+    synoptiqueUpdater?: {
+      check(): Promise<DesktopCheck>;
+      install(onProgress: (p: UpdateProgress) => void): Promise<{ ok?: boolean; error?: string }>;
+      openPage(url: string): Promise<void>;
+    };
+  }
 }
 
 /** Compare deux versions « x.y.z » ; > 0 si a est plus récente que b. */
@@ -48,6 +77,13 @@ async function checkWeb(): Promise<UpdateInfo | null> {
 }
 
 async function checkDesktop(): Promise<UpdateInfo | null> {
+  const up = window.synoptiqueUpdater;
+  if (up) {
+    const r = await up.check().catch(() => null);
+    if (!r || r.error || !r.newer) return null;
+    const auto = r.selfInstall.ok && !!r.asset;
+    return { id: r.version, kind: auto ? 'install' : 'download', version: r.version, url: r.url, archChange: r.archChange, reason: auto ? undefined : r.selfInstall.reason };
+  }
   if (!__UPDATE_REPO__) return null;
   try {
     const r = await fetch(`https://api.github.com/repos/${__UPDATE_REPO__}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });

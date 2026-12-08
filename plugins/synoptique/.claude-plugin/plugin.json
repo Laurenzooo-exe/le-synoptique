@@ -1,6 +1,6 @@
 {
   "name": "synoptique",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Conçoit des dossiers techniques audiovisuels dans l'app Synoptique : relevé du matériel, contrôle du matériel broadcast critique manquant, création du projet (synoptique, patch E/S, nomenclature, baies).",
   "author": {
     "name": "Laurenzooo-exe"

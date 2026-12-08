@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string; repository?: { url?: string } };
 
 // Identifiant unique de build : sert à détecter qu'une nouvelle version web est en ligne.
 const BUILD_ID = process.env.GITHUB_SHA?.slice(0, 7) ?? new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 const BUILD_DATE = new Date().toISOString();
 // Dépôt GitHub « propriétaire/nom » interrogé par l'app de bureau pour trouver les nouvelles versions.
-const UPDATE_REPO = process.env.UPDATE_REPO ?? process.env.GITHUB_REPOSITORY ?? '';
+const UPDATE_REPO = process.env.UPDATE_REPO ?? process.env.GITHUB_REPOSITORY ?? pkg.repository?.url?.match(/github\.com[/:]([^/]+\/[^/.]+)/)?.[1] ?? '';
 
 function versionFile(): Plugin {
   return {

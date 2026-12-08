@@ -28,5 +28,6 @@ jobs:
         with:
           files: |
             release/*.dmg
+            release/*-mac.zip
             release/*.mcpb
           generate_release_notes: true

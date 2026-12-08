@@ -14,6 +14,11 @@ for pair in "mac-arm64:arm64" "mac:x64"; do
   # Signature ad hoc (pas de certificat Apple) : nécessaire pour lancer l'app sur Apple Silicon.
   xattr -cr "$app"
   codesign --force --deep --sign - "$app"
+  # Archive utilisée par la mise à jour automatique de l'app
+  zip="release/Synoptique-$VERSION-$arch-mac.zip"
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "→ $zip ($(du -h "$zip" | cut -f1))"
   stage=$(mktemp -d)
   cp -R "$app" "$stage/"
   ln -s /Applications "$stage/Applications"

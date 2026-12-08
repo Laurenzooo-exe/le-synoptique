@@ -39082,7 +39082,7 @@ D\xE9roul\xE9 \xE0 suivre pour concevoir un projet :
 4. Pr\xE9senter le r\xE9capitulatif final (\xE9quipements, zones, liaisons principales) et ATTENDRE la confirmation explicite de l'utilisateur.
 5. Seulement apr\xE8s confirmation : create_project, avec les liaisons logiques (sources \u2192 m\xE9langeur \u2192 enregistreurs / diffusion, audio, r\xE9seau, synchro). Rendre compte des avertissements et des alertes renvoy\xE9s.
 L'utilisateur exporte lui-m\xEAme le PDF depuis l'app. Les outils n'effacent ni ne modifient jamais un projet existant.`;
-var server = new McpServer({ name: "synoptique", version: true ? "1.0.2" : "1.0.0" }, { instructions: INSTRUCTIONS });
+var server = new McpServer({ name: "synoptique", version: true ? "1.0.3" : "1.0.0" }, { instructions: INSTRUCTIONS });
 server.registerTool(
   "synoptique_status",
   {

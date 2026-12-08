@@ -1,6 +1,7 @@
 // Application de bureau Synoptique (macOS) : fenêtre Electron qui charge le build Vite.
 const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
 const { startBridge } = require('./bridge.cjs');
+const { registerUpdater } = require('./updater.cjs');
 const path = require('node:path');
 
 const DEV_URL = process.env.SYNOPTIQUE_DEV_URL; // ex. http://localhost:5173 pour le développement
@@ -50,6 +51,7 @@ app.whenReady().then(() => {
     { role: 'viewMenu' },
     { role: 'windowMenu' },
   ]));
+  registerUpdater(ipcMain);
   createWindow();
   // Passerelle pour le plugin Claude (outils « Synoptique »)
   startBridge({ app, ipcMain, getWindow: () => mainWindow ?? (createWindow(), mainWindow) });
