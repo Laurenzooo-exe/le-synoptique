@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "synoptique",
   "display_name": "Synoptique",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Concevez vos dossiers techniques audiovisuels dans l'app Synoptique, directement depuis Claude.",
   "long_description": "Claude relève le matériel de votre projet, le retrouve dans le catalogue Synoptique, signale le matériel broadcast critique manquant (synchro, monitoring, enregistreur, intercom, switch AV, onduleur…) puis, après votre confirmation, crée le projet complet dans l'app : synoptique de flux, patch E/S, nomenclature des sources et des liaisons, baies. Si l'app est fermée, un fichier projet est enregistré pour être importé.",
   "author": {

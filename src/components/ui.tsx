@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+const MODAL_STACK: object[] = [];
 
 export function Modal({
   title,
@@ -17,14 +20,28 @@ export function Modal({
   footer?: ReactNode;
   actions?: ReactNode;
 }) {
+  // Échap ne ferme que la fenêtre du dessus (fenêtres imbriquées : cartouche dans l'export PDF…)
+  const me = useRef({});
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const token = me.current;
+    MODAL_STACK.push(token);
+    return () => {
+      MODAL_STACK.splice(MODAL_STACK.indexOf(token), 1);
+    };
+  }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || MODAL_STACK[MODAL_STACK.length - 1] !== me.current) return;
+      e.preventDefault(); // la fenêtre de dessous ne doit pas se fermer sur le même appui
+      onClose();
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   const w = size === 'md' ? 'max-w-xl' : size === 'lg' ? 'max-w-4xl' : size === 'xl' ? 'max-w-6xl' : 'max-w-[min(1600px,96vw)]';
   const h = size === 'full' ? 'h-[94vh]' : 'max-h-[90vh]';
-  return (
+  // portail vers <body> : un parent avec backdrop-filter/transform (ex. la barre du haut) décalerait la fenêtre
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-[2px]" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`flex w-full ${w} ${h} flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900`}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-3 dark:border-slate-700">
@@ -40,7 +57,8 @@ export function Modal({
         <div className="min-h-0 flex-1 overflow-auto scroll-thin">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-700">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,10 +1,10 @@
-import type { Annotation, Connection, DeviceInstance, Project, Role, Selection, SignalTypeId } from '../types';
+import type { Annotation, Connection, DeviceInstance, Project, Role, Selection, SignalTypeId, ViewId } from '../types';
 import { updateProject } from '../store/store';
 import { MEDIUMS, ROLES, SIGNALS, STATUS_LABEL, sig } from '../data/signals';
 import { compatIssue, devMap, effectiveStatus, findPort, nextRef, uid } from '../lib/model';
 import { Icon, SignalDot } from './ui';
 
-export function Inspector({ project, selection, setSelection, onClose }: { project: Project; selection: Selection; setSelection: (s: Selection) => void; onClose: () => void }) {
+export function Inspector({ project, selection, setSelection, onClose, view }: { project: Project; selection: Selection; setSelection: (s: Selection) => void; onClose: () => void; view?: ViewId }) {
   if (!selection) return null;
   let body: JSX.Element | null = null;
   let title = '';
@@ -17,7 +17,7 @@ export function Inspector({ project, selection, setSelection, onClose }: { proje
     const c = project.connections.find((x) => x.id === selection.id);
     if (!c) return null;
     title = 'Liaison';
-    body = <ConnInspector c={c} project={project} setSelection={setSelection} />;
+    body = <ConnInspector c={c} project={project} setSelection={setSelection} view={view} />;
   } else {
     const a = project.annotations.find((x) => x.id === selection.id);
     if (!a) return null;
@@ -126,7 +126,7 @@ function DeviceInspector({ d, project, setSelection }: { d: DeviceInstance; proj
   );
 }
 
-function ConnInspector({ c, project, setSelection }: { c: Connection; project: Project; setSelection: (s: Selection) => void }) {
+function ConnInspector({ c, project, setSelection, view }: { c: Connection; project: Project; setSelection: (s: Selection) => void; view?: ViewId }) {
   const devs = devMap(project);
   const A = devs.get(c.from.deviceId);
   const B = devs.get(c.to.deviceId);
@@ -215,6 +215,32 @@ function ConnInspector({ c, project, setSelection }: { c: Connection; project: P
         <span className="label">Notes</span>
         <textarea className="input h-14 py-1" value={c.notes} onChange={(e) => upConn(c.id, { notes: e.target.value })} />
       </label>
+      {(view === 'flow' || view === 'patch') && (
+        <div className="space-y-1.5 rounded-lg bg-slate-50 p-2 text-[12px] dark:bg-slate-800/60">
+          <div className="flex items-center gap-1.5">
+            <span className="label mb-0">Tracé</span>
+            <span className={`ml-auto rounded px-1.5 py-0.5 text-[11px] font-semibold ${c.route?.[view] ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300' : 'text-slate-500'}`}>{c.route?.[view] ? 'Modifié à la main' : 'Automatique'}</span>
+          </div>
+          <p className="text-[11.5px] leading-snug text-slate-500">Tirez les poignées blanches pour déplacer un segment, les points bleus pour déplacer un coude. Double-clic sur la liaison : ajoute un coude ; sur un point bleu : le retire.</p>
+          {c.route?.[view] && (
+            <button
+              className="btn w-full"
+              onClick={() =>
+                updateProject((p) => ({
+                  ...p,
+                  connections: p.connections.map((x) => {
+                    if (x.id !== c.id) return x;
+                    const { [view]: _drop, ...rest } = x.route ?? {};
+                    return { ...x, route: Object.keys(rest).length ? rest : undefined };
+                  }),
+                }))
+              }
+            >
+              <Icon name="refresh" size={14} /> Revenir au tracé automatique
+            </button>
+          )}
+        </div>
+      )}
       <button
         className="btn btn-danger w-full"
         onClick={() => {

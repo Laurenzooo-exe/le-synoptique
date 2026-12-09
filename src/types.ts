@@ -143,6 +143,8 @@ export interface Connection {
   cableType?: string;
   /** Longueur en mètres */
   length?: number;
+  /** Tracé modifié à la main, par vue : points intermédiaires (hors points de port) */
+  route?: { flow?: Point[]; patch?: Point[] };
 }
 
 export interface Rack {
@@ -215,6 +217,60 @@ export interface Project {
   annotations: Annotation[];
   racks?: Rack[];
   rackItems?: RackItem[];
+  /** Société / bureau d'études (cartouche) */
+  company?: string;
+  /** Cartouche propre au projet (sinon modèle par défaut) */
+  cartouche?: Cartouche;
+  /** Tableau des indices de révision */
+  revisions?: Revision[];
+}
+
+// ───────── Cartouche des exports PDF
+export type CartoucheBind = 'name' | 'client' | 'location' | 'author' | 'company' | 'version' | 'date' | 'page' | 'sheet' | 'custom';
+
+export interface CartoucheField {
+  id: string;
+  label: string;
+  bind: CartoucheBind;
+  /** Texte saisi quand bind = 'custom' */
+  value?: string;
+  /** Largeur en mm */
+  width: number;
+  bold?: boolean;
+}
+
+export interface CartoucheImage {
+  src: string;
+  w: number;
+  h: number;
+}
+
+export interface Cartouche {
+  /** band = bandeau pleine largeur ; block = bloc en bas à droite (style plan) */
+  layout: 'band' | 'block';
+  /** Hauteur du bandeau en mm */
+  height: number;
+  accent: string;
+  showLegend: boolean;
+  showRevisions: boolean;
+  maxRevisions: number;
+  logo?: CartoucheImage;
+  clientLogo?: CartoucheImage;
+  fields: CartoucheField[];
+}
+
+export interface CartoucheTemplate {
+  id: string;
+  name: string;
+  cartouche: Cartouche;
+}
+
+export interface Revision {
+  id: string;
+  index: string;
+  date: string;
+  description: string;
+  author: string;
 }
 
 export type Selection =

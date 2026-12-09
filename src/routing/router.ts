@@ -26,11 +26,42 @@ export interface RouteRequest {
   start: Anchor;
   end: Anchor;
   label?: string;
+  /** Tracé manuel : points intermédiaires imposés (les coudes manquants sont ajoutés) */
+  fixed?: Point[];
+}
+
+const horiz = (s: Side) => s === 'left' || s === 'right';
+
+/**
+ * Tracé orthogonal passant par des points imposés : là où deux points consécutifs ne sont pas alignés,
+ * un coude est ajouté (sortie et arrivée dans l'axe du port, puis alternance horizontale / verticale).
+ */
+export function manualPath(start: Anchor, end: Anchor, fixed: Point[]): Point[] {
+  const pts: Point[] = [{ x: start.x, y: start.y }, ...fixed.map((p) => ({ x: p.x, y: p.y })), { x: end.x, y: end.y }];
+  const out: Point[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = out[out.length - 1];
+    const b = pts[i];
+    if (Math.abs(a.x - b.x) > 0.5 && Math.abs(a.y - b.y) > 0.5) {
+      let hFirst: boolean;
+      if (out.length === 1) hFirst = horiz(start.side);
+      else if (i === pts.length - 1) hFirst = !horiz(end.side);
+      else {
+        const pr = out[out.length - 2];
+        hFirst = Math.abs(pr.x - a.x) < 0.5; // segment précédent vertical → on repart à l'horizontale
+      }
+      out.push(hFirst ? { x: b.x, y: a.y } : { x: a.x, y: b.y });
+    }
+    const l = out[out.length - 1];
+    if (Math.abs(l.x - b.x) > 0.01 || Math.abs(l.y - b.y) > 0.01) out.push(b);
+  }
+  return out;
 }
 
 export interface Route {
   id: string;
   points: Point[];
+  manual?: boolean;
   d: string;
   label?: { x: number; y: number; w: number; h: number; text: string };
 }
@@ -240,6 +271,10 @@ export function routeAll(obstacles: Rect[], reqs: RouteRequest[], opt: Partial<R
 
   for (const qi of order) {
     const q = reqs[qi];
+    if (q.fixed) {
+      raw[qi] = manualPath(q.start, q.end, q.fixed);
+      continue;
+    }
     const { s1, e1 } = stubs[qi];
     const sx = bsearch(xs, s1.x),
       sy = bsearch(ys, s1.y);
@@ -340,9 +375,11 @@ export function routeAll(obstacles: Rect[], reqs: RouteRequest[], opt: Partial<R
   }
 
   // ── 3. Séparation des câbles parallèles
-  nudge(raw, o.spacing, 'h');
-  nudge(raw, o.spacing, 'v');
-  const routes = raw.map((p) => simplify(p));
+  const auto = raw.filter((_, i) => !reqs[i].fixed);
+  nudge(auto, o.spacing, 'h');
+  nudge(auto, o.spacing, 'v');
+  // tracés manuels : points conservés tels quels (poignées d'édition)
+  const routes = raw.map((p, i) => (reqs[i].fixed ? p : simplify(p)));
 
   // ── 4. Croisements + tracés
   const segs: { r: number; i: number; a: Point; b: Point; hz: boolean }[] = [];
@@ -375,7 +412,8 @@ export function routeAll(obstacles: Rect[], reqs: RouteRequest[], opt: Partial<R
   const out: Route[] = routes.map((pts, r) => ({
     id: reqs[r].id,
     points: pts,
-    d: buildPath(pts, (i) => hops.get(`${r}:${i}`) ?? [], o),
+    manual: !!reqs[r].fixed,
+    d: buildPath(reqs[r].fixed ? simplify(pts) : pts, reqs[r].fixed ? hopsOnSimplified(pts, hops, r) : (i) => hops.get(`${r}:${i}`) ?? [], o),
   }));
 
   // ── 5. Étiquettes
@@ -436,6 +474,25 @@ export function routeAll(obstacles: Rect[], reqs: RouteRequest[], opt: Partial<R
   });
 
   return out;
+}
+
+/** Croisements d'un tracé manuel, ré-indexés sur sa version simplifiée (segments colinéaires fusionnés). */
+function hopsOnSimplified(pts: Point[], hops: Map<string, number[]>, r: number) {
+  const simple = simplify(pts);
+  return (si: number) => {
+    const a = simple[si];
+    const b = simple[si + 1];
+    if (!a || !b || Math.abs(a.y - b.y) > 0.01) return [];
+    const lo = Math.min(a.x, b.x);
+    const hi = Math.max(a.x, b.x);
+    const xs: number[] = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[i + 1];
+      if (Math.abs(p.y - a.y) < 0.01 && Math.abs(q.y - a.y) < 0.01 && Math.min(p.x, q.x) >= lo - 0.01 && Math.max(p.x, q.x) <= hi + 0.01) xs.push(...(hops.get(`${r}:${i}`) ?? []));
+    }
+    return xs;
+  };
 }
 
 // ─────────────────────────────────────────────────────────────

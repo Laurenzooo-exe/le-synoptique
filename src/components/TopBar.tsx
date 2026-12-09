@@ -1,3 +1,4 @@
+import { CartoucheEditor } from './CartoucheEditor';
 import { useRef, useState } from 'react';
 import type { Project, ViewId } from '../types';
 import { addProject, currentProject, deleteProject, duplicateProject, resetExamples, selectProject, setPrefs, updateProject, useApp } from '../store/store';
@@ -183,17 +184,34 @@ export function TopBar({
 
 export function ProjectMetaModal({ onClose }: { onClose: () => void }) {
   const p = useApp((s) => currentProject(s));
+  const [editCart, setEditCart] = useState(false);
   const set = (k: keyof Project, v: string) => updateProject((x) => ({ ...x, [k]: v }));
   const fields: [keyof Project, string][] = [
     ['name', 'Titre du projet / synoptique'],
     ['client', 'Client / lieu'],
     ['location', 'Site / salle'],
     ['author', 'Auteur / technicien'],
+    ['company', 'Société'],
     ['version', 'Version / indice'],
     ['date', 'Date'],
   ];
   return (
-    <Modal title="Propriétés du projet" subtitle="Ces informations alimentent le cartouche des exports PDF" onClose={onClose} size="md" footer={<button className="btn btn-primary" onClick={onClose}>Terminé</button>}>
+    <Modal
+      title="Propriétés du projet"
+      subtitle="Ces informations alimentent le cartouche des exports PDF"
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <button className="btn mr-auto" onClick={() => setEditCart(true)}>
+            <Icon name="edit" size={15} /> Éditer le cartouche…
+          </button>
+          <button className="btn btn-primary" onClick={onClose}>
+            Terminé
+          </button>
+        </>
+      }
+    >
       <div className="grid grid-cols-2 gap-3 p-5">
         {fields.map(([k, l]) => (
           <label key={k} className={k === 'name' ? 'col-span-2' : ''}>
@@ -202,6 +220,7 @@ export function ProjectMetaModal({ onClose }: { onClose: () => void }) {
           </label>
         ))}
       </div>
+      {editCart && <CartoucheEditor onClose={() => setEditCart(false)} />}
     </Modal>
   );
 }

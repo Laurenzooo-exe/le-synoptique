@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Annotation, CatalogItem, Selection, SignalTypeId, ViewId, Density } from './types';
+import type { Annotation, CatalogItem, Project, Selection, SignalTypeId, ViewId, Density } from './types';
 import { currentProject, redo, undo, updateProject, useApp } from './store/store';
 import { DiagramCanvas, type CanvasApi } from './views/DiagramCanvas';
 import type { HoverTarget } from './views/Diagrams';
@@ -23,6 +23,20 @@ import { renderViewSvg, svgToPng } from './export/render';
 import { sig, STATUS_LABEL } from './data/signals';
 
 const LS_VIEW = 'synoptique.view.v1';
+
+/** Remet en automatique les tracés manuels des vues données (après un ré-agencement des blocs). */
+function clearRoutes(p: Project, views: ('patch' | 'flow')[]): Project {
+  if (!p.connections.some((c) => c.route)) return p;
+  return {
+    ...p,
+    connections: p.connections.map((c) => {
+      if (!c.route) return c;
+      const route = { ...c.route };
+      for (const v of views) delete route[v];
+      return { ...c, route: route.flow || route.patch ? route : undefined };
+    }),
+  };
+}
 
 export default function App() {
   const project = useApp((s) => currentProject(s));
@@ -185,15 +199,17 @@ export default function App() {
       setTimeout(() => canvas.current?.fit(), 30);
       return toast('Équipements rangés en baie par zone et par famille');
     }
-    updateProject((p) => autoLayout(p, view, prefs.display));
+    const manual = project.connections.filter((c) => c.route?.[view]).length;
+    if (manual && !confirm(`${manual} liaison(s) ont un tracé modifié à la main dans cette vue.\nAuto-router replace les blocs et remet ces tracés en automatique (Ctrl+Z pour annuler).\n\nContinuer ?`)) return;
+    updateProject((p) => clearRoutes(autoLayout(p, view, prefs.display), [view]));
     setTimeout(() => canvas.current?.fit(), 30);
-    toast('Blocs réalignés gauche → droite et câblage recalculé');
+    toast(manual ? `Blocs réalignés, ${manual} tracé(s) manuel(s) remis en automatique` : 'Blocs réalignés gauche → droite et câblage recalculé');
   };
 
   // Nouvelle densité : les deux schémas sont réorganisés avec le nouvel espacement (annulable).
   const applyDensity = (density: Density) => {
     const display = { ...prefs.display, density };
-    updateProject((p) => autoLayout(autoLayout(p, 'patch', display), 'flow', display));
+    updateProject((p) => clearRoutes(autoLayout(autoLayout(p, 'patch', display), 'flow', display), ['patch', 'flow']));
     setTimeout(() => canvas.current?.fit(), 30);
     toast(`Densité « ${density === 'compact' ? 'Compact' : density === 'normal' ? 'Normal' : 'Aéré'} » appliquée — Ctrl+Z pour annuler`);
   };
@@ -332,7 +348,7 @@ export default function App() {
 
         {/* inspecteur */}
         <div className="pointer-events-none absolute bottom-28 right-3 top-3 flex flex-col justify-start">
-          {view !== 'rack' && <Inspector project={project} selection={selection} setSelection={setSelection} onClose={() => setSelection(null)} />}
+          {view !== 'rack' && <Inspector project={project} selection={selection} setSelection={setSelection} onClose={() => setSelection(null)} view={view} />}
         </div>
 
         {/* bas : barre d'outils + légende */}

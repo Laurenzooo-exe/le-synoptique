@@ -39243,7 +39243,7 @@ B. Ajouter un nouvel \xE9quipement (cha\xEEne en deux temps, deux confirmations)
 Si le projet ouvert n'est pas le bon, demander \xE0 l'utilisateur de l'ouvrir dans l'app (ou utiliser list_projects).
 
 L'utilisateur exporte lui-m\xEAme le PDF depuis l'app. Les outils n'effacent ni ne modifient jamais un \xE9quipement ou une liaison existants.`;
-var server = new McpServer({ name: "synoptique", version: true ? "1.0.4" : "1.0.0" }, { instructions: INSTRUCTIONS });
+var server = new McpServer({ name: "synoptique", version: true ? "1.0.5" : "1.0.0" }, { instructions: INSTRUCTIONS });
 server.registerTool(
   "synoptique_status",
   {

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { jsPDF } from 'jspdf';
 import type { Project, ViewId } from '../types';
-import { updateProject, useApp } from '../store/store';
+import { useApp } from '../store/store';
 import { buildPdf, type PdfOptions } from '../export/pdf';
 import { slug } from '../lib/model';
 import { Icon, Modal } from './ui';
+import { CartoucheEditor } from './CartoucheEditor';
+import { cartoucheOf } from '../export/cartouche';
 
 export function ExportPdfDialog({ project, view, onClose }: { project: Project; view: ViewId; onClose: () => void }) {
   const display = useApp((s) => s.prefs.display);
@@ -14,13 +16,10 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
     content: view === 'rack' ? 'active' : 'full',
     activeView: view,
     include: { flow: true, patch: true, racks: true, sources: true, patchlist: true, devices: true },
-    title: project.name,
-    client: [project.client, project.location].filter(Boolean).join(' — '),
-    author: project.author,
-    version: project.version,
-    date: project.date || new Date().toISOString().slice(0, 10),
-    company: '',
   });
+  const prefs = useApp((s) => s.prefs);
+  const cartouche = cartoucheOf(project, prefs.cartoucheTemplates, prefs.defaultCartoucheId);
+  const [editCart, setEditCart] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pages, setPages] = useState(0);
@@ -33,7 +32,7 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
     timer.current = window.setTimeout(async () => {
       setBusy(true);
       try {
-        const doc = await buildPdf(project, o, display);
+        const doc = await buildPdf(project, o, display, cartouche);
         docRef.current = doc;
         setPages(doc.getNumberOfPages());
         const blobUrl = URL.createObjectURL(doc.output('blob'));
@@ -48,15 +47,14 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
       }
     }, 350);
     return () => window.clearTimeout(timer.current);
-  }, [o, project, display]);
+  }, [o, project, display, cartouche]);
 
   const set = <K extends keyof PdfOptions>(k: K, v: PdfOptions[K]) => setO((x) => ({ ...x, [k]: v }));
   const inc = (k: keyof PdfOptions['include'], v: boolean) => setO((x) => ({ ...x, include: { ...x.include, [k]: v } }));
 
   const save = () => {
     if (!docRef.current) return;
-    updateProject((p) => ({ ...p, author: o.author, version: o.version, date: o.date }));
-    docRef.current.save(`${slug(o.title || 'synoptique')}_ind-${slug(o.version || 'A')}_${o.date}.pdf`);
+    docRef.current.save(`${slug(project.name || 'synoptique')}_ind-${slug(project.version || 'A')}_${project.date || new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
   const Seg = <T extends string>({ value, options, on }: { value: T; options: [T, string][]; on: (v: T) => void }) => (
@@ -116,24 +114,21 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
               </div>
             )}
           </section>
-          <section className="space-y-2.5">
+          <section className="space-y-2">
             <span className="label">Cartouche technique</span>
-            {(
-              [
-                ['title', 'Titre du projet'],
-                ['client', 'Client / lieu'],
-                ['author', 'Auteur / technicien'],
-                ['company', 'Société (optionnel)'],
-                ['version', 'Version / indice'],
-                ['date', 'Date'],
-              ] as [keyof PdfOptions, string][]
-            ).map(([k, l]) => (
-              <label key={k} className="block">
-                <span className="mb-0.5 block text-[11.5px] text-slate-500">{l}</span>
-                <input className="input" type={k === 'date' ? 'date' : 'text'} value={String(o[k])} onChange={(e) => set(k, e.target.value as never)} />
-              </label>
-            ))}
-            <p className="text-[11.5px] text-slate-500">La pagination « X / Y » et la légende des couleurs de signaux sont ajoutées automatiquement.</p>
+            <div className="rounded-lg border border-slate-200 p-2.5 text-[12px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              <div className="font-semibold">{project.name}</div>
+              <div>
+                {[project.client, project.location].filter(Boolean).join(' — ') || 'Client non renseigné'} · indice {project.version || '-'} · {project.date || '-'}
+              </div>
+              <div className="text-slate-500">
+                {cartouche.layout === 'band' ? 'Bandeau' : 'Bloc bas-droite'} · {cartouche.fields.length} cases{cartouche.logo || cartouche.clientLogo ? ' · logo' : ''}
+                {cartouche.showRevisions && project.revisions?.length ? ' · indices' : ''}
+              </div>
+            </div>
+            <button className="btn w-full" onClick={() => setEditCart(true)}>
+              <Icon name="edit" size={15} /> Éditer le cartouche…
+            </button>
           </section>
         </div>
         <div className="relative min-h-[300px] flex-1 bg-slate-200 dark:bg-slate-950">
@@ -145,6 +140,7 @@ export function ExportPdfDialog({ project, view, onClose }: { project: Project; 
           )}
         </div>
       </div>
+      {editCart && <CartoucheEditor onClose={() => setEditCart(false)} />}
     </Modal>
   );
 }

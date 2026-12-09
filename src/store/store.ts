@@ -1,6 +1,6 @@
 // Store global minimaliste : projets + catalogue + historique (undo/redo) + persistance localStorage
 import { useSyncExternalStore } from 'react';
-import type { CatalogItem, DisplayOptions, Project } from '../types';
+import type { CartoucheTemplate, CatalogItem, DisplayOptions, Project } from '../types';
 import { CATALOG_VERSION, DEFAULT_CATALOG } from '../data/broadcastCatalog';
 import { buildSampleProjects } from '../data/sampleProjects';
 import { uid } from '../lib/model';
@@ -25,6 +25,9 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
 export interface Prefs {
   dark: boolean;
   display: DisplayOptions;
+  /** Modèles de cartouche enregistrés et modèle utilisé par défaut */
+  cartoucheTemplates?: CartoucheTemplate[];
+  defaultCartoucheId?: string;
 }
 
 export interface AppState {

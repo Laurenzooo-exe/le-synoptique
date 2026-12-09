@@ -1,7 +1,8 @@
 // Export PDF « dossier technique » : schémas + nomenclatures + cartouche
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { DisplayOptions, Project, RackFace, ViewId } from '../types';
+import type { Cartouche, DisplayOptions, Project, RackFace, ViewId } from '../types';
+import { cartoucheCtx, cartoucheLayout, fieldValue, FRAME, type CartoucheLayout, type CartoucheCtx } from './cartouche';
 import { renderViewSvg, svgToPng } from './render';
 import { rackItemsOf, rackTotals, racksOf } from '../lib/rack';
 import { rackUnits } from '../lib/model';
@@ -14,16 +15,9 @@ export interface PdfOptions {
   content: 'active' | 'full';
   activeView: ViewId;
   include: { flow: boolean; patch: boolean; racks: boolean; sources: boolean; patchlist: boolean; devices: boolean };
-  title: string;
-  client: string;
-  author: string;
-  version: string;
-  date: string;
-  company: string;
 }
 
 const MARGIN = 10;
-const CART_H = 24;
 
 // jsPDF (Helvetica WinAnsi) : on remplace les caractères non supportés
 const t = (s: string) =>
@@ -39,10 +33,11 @@ function hexToRgb(h: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export async function buildPdf(project: Project, o: PdfOptions, display: DisplayOptions): Promise<jsPDF> {
+export async function buildPdf(project: Project, o: PdfOptions, display: DisplayOptions, cartouche: Cartouche): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: o.orientation, unit: 'mm', format: o.format, compress: true });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
+  const cart = cartoucheLayout(cartouche, project.revisions ?? [], W, H);
   const devs = devMap(project);
   const pageTitles: string[] = [];
   let first = true;
@@ -60,12 +55,12 @@ export async function buildPdf(project: Project, o: PdfOptions, display: Display
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    doc.text(t(`${o.title}${o.client ? ' - ' + o.client : ''}`), W - MARGIN - 2, MARGIN + 6, { align: 'right' });
+    doc.text(t(`${project.name}${project.client ? ' - ' + project.client : ''}`), W - MARGIN - 2, MARGIN + 6, { align: 'right' });
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.2);
     doc.line(MARGIN, MARGIN + 9, W - MARGIN, MARGIN + 9);
   };
-  const area = { x: MARGIN + 2, y: MARGIN + 12, w: W - 2 * MARGIN - 4, h: H - 2 * MARGIN - CART_H - 15 };
+  const area = { x: MARGIN + 2, y: MARGIN + 12, w: W - 2 * MARGIN - 4, h: H - FRAME - cart.reserve - 4 - (MARGIN + 12) };
 
   const hasRacks = racksOf(project).length > 0;
   const views: { id: ViewId; title: string; face?: RackFace }[] = [];
@@ -102,7 +97,7 @@ export async function buildPdf(project: Project, o: PdfOptions, display: Display
   }
 
   const tableCommon = {
-    margin: { left: MARGIN + 2, right: MARGIN + 2, top: MARGIN + 13, bottom: MARGIN + CART_H + 4 },
+    margin: { left: MARGIN + 2, right: MARGIN + 2, top: MARGIN + 13, bottom: FRAME + cart.reserve + 5 },
     styles: { font: 'helvetica', fontSize: o.format === 'a3' ? 8.5 : 7.4, cellPadding: 1.4, lineColor: [226, 232, 240] as [number, number, number], lineWidth: 0.1, textColor: [30, 41, 59] as [number, number, number] },
     headStyles: { fillColor: [15, 23, 42] as [number, number, number], textColor: 255, fontStyle: 'bold' as const },
     alternateRowStyles: { fillColor: [248, 250, 252] as [number, number, number] },
@@ -242,7 +237,7 @@ export async function buildPdf(project: Project, o: PdfOptions, display: Display
     doc.setPage(i);
     if (pageTitles[i - 1]?.endsWith('(suite)')) drawHeader(pageTitles[i - 1]);
     drawFrame(doc, W, H);
-    drawCartouche(doc, W, H, o, i, total, used.map((s) => sig(s)));
+    drawCartouche(doc, cart, cartouche.accent, cartoucheCtx(project, i, total, pageTitles[i - 1] ?? ''), used.map((s) => sig(s)));
   }
   return doc;
 }
@@ -253,65 +248,91 @@ function drawFrame(doc: jsPDF, W: number, H: number) {
   doc.rect(MARGIN - 4, MARGIN - 4, W - 2 * (MARGIN - 4), H - 2 * (MARGIN - 4));
 }
 
-function drawCartouche(doc: jsPDF, W: number, H: number, o: PdfOptions, page: number, total: number, sigs: ReturnType<typeof sig>[]) {
-  const x0 = MARGIN - 4;
-  const y0 = H - MARGIN + 4 - CART_H;
-  const w = W - 2 * (MARGIN - 4);
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.4);
-  doc.rect(x0, y0, w, CART_H, 'FD');
-  // colonnes : légende (gauche, flexible) | projet | client | auteur | version | date | page
-  const cols = [
-    { label: 'PROJET', value: o.title, w: 58 },
-    { label: 'CLIENT / LIEU', value: o.client, w: 46 },
-    { label: 'AUTEUR / TECHNICIEN', value: o.author + (o.company ? ` - ${o.company}` : ''), w: 40 },
-    { label: 'INDICE', value: o.version, w: 15 },
-    { label: 'DATE', value: o.date, w: 22 },
-    { label: 'PAGE', value: `${page} / ${total}`, w: 17 },
-  ];
-  const fixed = cols.reduce((s, c) => s + c.w, 0);
-  const legendW = Math.max(40, w - fixed);
-  // légende
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 116, 139);
-  doc.text('LÉGENDE DES SIGNAUX', x0 + 2.5, y0 + 4);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.4);
-  let lx = x0 + 2.5;
-  let ly = y0 + 8.5;
-  for (const s of sigs) {
-    const label = t(s.label);
-    const tw = doc.getTextWidth(label) + 9;
-    if (lx + tw > x0 + legendW - 2) {
-      lx = x0 + 2.5;
-      ly += 4.2;
-      if (ly > y0 + CART_H - 1.5) break;
-    }
-    const [r, g, b] = hexToRgb(s.color);
-    doc.setDrawColor(r, g, b);
-    doc.setLineWidth(0.9);
-    doc.line(lx, ly - 1, lx + 5, ly - 1);
-    doc.setTextColor(30, 41, 59);
-    doc.text(label, lx + 6.2, ly);
-    lx += tw;
-  }
-  // cellules
-  let cx = x0 + legendW;
-  doc.setLineWidth(0.3);
-  doc.setDrawColor(15, 23, 42);
-  for (const c of cols) {
-    doc.line(cx, y0, cx, y0 + CART_H);
+function drawCartouche(doc: jsPDF, L: CartoucheLayout, accent: string, ctx: CartoucheCtx, sigs: ReturnType<typeof sig>[]) {
+  const [ar, ag, ab] = hexToRgb(/^#[0-9a-f]{6}$/i.test(accent) ? accent : '#0f172a');
+  const label = (txt: string, x: number, y: number) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(5.6);
     doc.setTextColor(100, 116, 139);
-    doc.text(c.label, cx + 2, y0 + 4);
-    doc.setFont('helvetica', c.label === 'PROJET' ? 'bold' : 'normal');
-    doc.setFontSize(c.label === 'PROJET' ? 9.5 : 8);
+    doc.text(t(txt), x, y);
+  };
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(ar, ag, ab);
+  doc.setLineWidth(0.4);
+  doc.rect(L.box.x, L.box.y, L.box.w, L.box.h, 'FD');
+  doc.setLineWidth(0.3);
+  // logos
+  for (const lg of L.logos) {
+    const k = Math.min((lg.rect.w - 4) / lg.img.w, (lg.rect.h - 4) / lg.img.h);
+    const w = lg.img.w * k;
+    const h = lg.img.h * k;
+    try {
+      doc.addImage(lg.img.src, 'PNG', lg.rect.x + (lg.rect.w - w) / 2, lg.rect.y + (lg.rect.h - h) / 2, w, h, undefined, 'FAST');
+    } catch {
+      /* image illisible : ignorée */
+    }
+    doc.line(lg.rect.x, lg.rect.y, lg.rect.x, lg.rect.y + lg.rect.h);
+    doc.line(lg.rect.x + lg.rect.w, lg.rect.y, lg.rect.x + lg.rect.w, lg.rect.y + lg.rect.h);
+  }
+  // légende des signaux
+  if (L.legend) {
+    const g = L.legend;
+    label('LÉGENDE DES SIGNAUX', g.x + 2.5, g.y + 4);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    let lx = g.x + 2.5;
+    let ly = g.y + 8.5;
+    for (const s of sigs) {
+      const txt = t(s.label);
+      const tw = doc.getTextWidth(txt) + 9;
+      if (lx + tw > g.x + g.w - 2) {
+        lx = g.x + 2.5;
+        ly += 4.2;
+        if (ly > g.y + g.h - 1.5) break;
+      }
+      const [r, gg, b] = hexToRgb(s.color);
+      doc.setDrawColor(r, gg, b);
+      doc.setLineWidth(0.9);
+      doc.line(lx, ly - 1, lx + 5, ly - 1);
+      doc.setTextColor(30, 41, 59);
+      doc.text(txt, lx + 6.2, ly);
+      lx += tw;
+    }
+    doc.setLineWidth(0.3);
+  }
+  // cases
+  doc.setDrawColor(ar, ag, ab);
+  for (const { rect: r, field: f } of L.cells) {
+    doc.rect(r.x, r.y, r.w, r.h);
+    label(f.label, r.x + 1.6, r.y + 3.4);
+    doc.setFont('helvetica', f.bold ? 'bold' : 'normal');
+    const size = f.bold ? (r.h >= 18 ? 9.5 : 8.4) : r.h >= 18 ? 8 : 7.4;
+    doc.setFontSize(size);
     doc.setTextColor(15, 23, 42);
-    const lines = doc.splitTextToSize(t(c.value || '-'), c.w - 4) as string[];
-    doc.text(lines.slice(0, 3), cx + 2, y0 + 10);
-    cx += c.w;
+    const lineH = size * 0.3528 * 1.15;
+    const maxLines = Math.max(1, Math.floor((r.h - 4.6) / lineH));
+    const lines = doc.splitTextToSize(t(fieldValue(f, ctx) || '-'), Math.max(4, r.w - 3)) as string[];
+    doc.text(lines.slice(0, maxLines), r.x + 1.6, r.y + 4.4 + lineH);
+  }
+  // indices de révision
+  if (L.revisions) {
+    const R = L.revisions;
+    doc.setFillColor(255, 255, 255);
+    doc.rect(R.rect.x, R.rect.y, R.rect.w, R.rect.h, 'FD');
+    const rowH = R.rect.h / (R.rows.length + 1);
+    let cx = R.rect.x;
+    for (const col of R.cols) {
+      if (cx > R.rect.x) doc.line(cx, R.rect.y, cx, R.rect.y + R.rect.h);
+      label(col.label, cx + 1.4, R.rect.y + rowH - 1.2);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.setTextColor(15, 23, 42);
+      R.rows.forEach((row, i) => {
+        const v = (doc.splitTextToSize(t(String(row[col.key] ?? '')), col.w - 2.4) as string[])[0] ?? '';
+        doc.text(v, cx + 1.4, R.rect.y + rowH * (i + 2) - 1.2);
+      });
+      cx += col.w;
+    }
+    for (let i = 1; i <= R.rows.length; i++) doc.line(R.rect.x, R.rect.y + rowH * i, R.rect.x + R.rect.w, R.rect.y + rowH * i);
   }
 }

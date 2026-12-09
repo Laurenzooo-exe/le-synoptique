@@ -145,6 +145,7 @@ export function computePatchLayout(project: Project, opts: DisplayOptions, hidde
       start: { x: a.x, y: a.y, side: a.side } as Anchor,
       end: { x: b.x, y: b.y, side: b.side } as Anchor,
       label: opts.showLabels ? c.ref : undefined,
+      fixed: c.route?.patch,
     });
   }
   const sp = spacingOf(opts);
@@ -229,7 +230,7 @@ export function computeFlowLayout(project: Project, opts: DisplayOptions, hidden
     const a = nodes.get(c.from.deviceId)!.anchors.find((x) => x.connId === c.id && x.role === 'out');
     const b = nodes.get(c.to.deviceId)!.anchors.find((x) => x.connId === c.id && x.role === 'in');
     if (!a || !b) continue;
-    reqs.push({ id: c.id, start: a as Anchor, end: b as Anchor, label: opts.showLabels ? c.ref : undefined });
+    reqs.push({ id: c.id, start: a as Anchor, end: b as Anchor, label: opts.showLabels ? c.ref : undefined, fixed: c.route?.flow });
   }
   // zones réservées aux noms de ports (les badges de câbles les évitent)
   const portLabelRects: Rect[] = [];

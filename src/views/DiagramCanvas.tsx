@@ -8,6 +8,7 @@ import type { DiagramTheme } from './theme';
 import { checkpoint, updateProject } from '../store/store';
 import { compatible, sig } from '../data/signals';
 import { findPort, makeConnection, portUsage, rackUnits } from '../lib/model';
+import { expandStubs, insertJog, moveBend, movableBends, movableSegments, moveSegment, nearestSegment, removeBend } from '../routing/edit';
 
 export interface CanvasApi {
   zoomIn(): void;
@@ -39,7 +40,9 @@ type Drag =
   | { type: 'device'; id: string; start: Point; pos: Point; moved: boolean }
   | { type: 'rackdev'; id: string; off: Point; units: number; moved: boolean; item: boolean }
   | { type: 'ann'; id: string; mode: 'move' | 'resize'; start: Point; rect: { x: number; y: number; w: number; h: number }; moved: boolean }
-  | { type: 'wire'; deviceId: string; portId: string; from: Point; cur: Point };
+  | { type: 'wire'; deviceId: string; portId: string; from: Point; cur: Point }
+  | { type: 'seg'; id: string; pts: Point[]; i: number; start: Point; moved: boolean }
+  | { type: 'bend'; id: string; pts: Point[]; k: number; start: Point; moved: boolean };
 
 export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas(p, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -137,6 +140,52 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
 
   const capture = (e: React.PointerEvent) => svgRef.current?.setPointerCapture(e.pointerId);
 
+  // ── édition des tracés de liaison (vues Patch et Flux)
+  const routeView = p.view === 'patch' || p.view === 'flow' ? p.view : null;
+  const stubLen = p.view === 'flow' ? 34 : 22;
+  const editPoints = (id: string): Point[] | null => {
+    if (!routeView) return null;
+    const r = (layoutRef.current as FlowLayout | PatchLayout).routes?.find((x) => x.id === id);
+    return r ? expandStubs(r.points, stubLen) : null;
+  };
+  const commitRoute = (id: string, pts: Point[], history: boolean) => {
+    if (!routeView) return;
+    const inner = pts.slice(1, -1).map((q) => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
+    updateProject((pr) => ({ ...pr, connections: pr.connections.map((c) => (c.id === id ? { ...c, route: { ...c.route, [routeView]: inner } } : c)) }), { history });
+  };
+  // double-clic détecté à la main (la capture du pointeur empêche l'événement dblclick natif)
+  const lastDown = useRef<{ key: string; t: number }>({ key: '', t: 0 });
+  const isDouble = (key: string) => {
+    const now = performance.now();
+    const dbl = lastDown.current.key === key && now - lastDown.current.t < 380;
+    lastDown.current = dbl ? { key: '', t: 0 } : { key, t: now };
+    return dbl;
+  };
+  const segDown = (e: React.PointerEvent, id: string, i: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const pts = editPoints(id);
+    if (!pts) return;
+    if (isDouble(`seg:${id}:${i}`)) {
+      commitRoute(id, insertJog(pts, i, toWorld(e)), true);
+      return;
+    }
+    drag.current = { type: 'seg', id, pts, i, start: toWorld(e), moved: false };
+    capture(e);
+  };
+  const bendDown = (e: React.PointerEvent, id: string, k: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const pts = editPoints(id);
+    if (!pts) return;
+    if (isDouble(`bend:${id}:${k}`)) {
+      commitRoute(id, removeBend(pts, k), true);
+      return;
+    }
+    drag.current = { type: 'bend', id, pts, k, start: toWorld(e), moved: false };
+    capture(e);
+  };
+
   const startPan = (e: React.PointerEvent) => {
     drag.current = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: vp.x, vy: vp.y, moved: false };
     capture(e);
@@ -177,7 +226,16 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
       if (e.button !== 0) return;
       e.stopPropagation();
       if (p.tool === 'pan') return startPan(e);
+      const already = p.selection?.kind === 'conn' && p.selection.id === id;
       p.setSelection({ kind: 'conn', id });
+      // double-clic sur une liaison sélectionnée : ajoute un coude à cet endroit
+      if (isDouble(`conn:${id}`) && already) {
+        const pts = editPoints(id);
+        if (!pts) return;
+        const w = toWorld(e);
+        const i = nearestSegment(pts, w);
+        if (movableSegments(pts).includes(i)) commitRoute(id, insertJog(pts, i, w), true);
+      }
     },
     annDown: (e: React.PointerEvent, id: string, mode: 'move' | 'resize') => {
       if (e.button !== 0) return;
@@ -245,6 +303,20 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
       d.moved = true;
       const r = d.mode === 'move' ? { ...d.rect, x: snap(d.rect.x + dx), y: snap(d.rect.y + dy) } : { ...d.rect, w: Math.max(80, snap(d.rect.w + dx)), h: Math.max(40, snap(d.rect.h + dy)) };
       updateProject((pr) => ({ ...pr, annotations: pr.annotations.map((a) => (a.id === d.id ? { ...a, ...r } : a)) }), { history: false });
+    } else if (d.type === 'seg' || d.type === 'bend') {
+      const w = toWorld(e);
+      if (!d.moved && Math.abs(w.x - d.start.x) + Math.abs(w.y - d.start.y) < 3) return;
+      if (!d.moved) checkpoint();
+      d.moved = true;
+      if (d.type === 'seg') {
+        const a = d.pts[d.i];
+        const horizontal = Math.abs(a.y - d.pts[d.i + 1].y) < 0.5;
+        const v = horizontal ? snap(a.y + (w.y - d.start.y)) : snap(a.x + (w.x - d.start.x));
+        commitRoute(d.id, moveSegment(d.pts, d.i, v), false);
+      } else {
+        const b = d.pts[d.k];
+        commitRoute(d.id, moveBend(d.pts, d.k, { x: snap(b.x + (w.x - d.start.x)), y: snap(b.y + (w.y - d.start.y)) }), false);
+      }
     } else if (d.type === 'wire') {
       d.cur = toWorld(e);
       setWire((wv) => (wv ? { ...wv, cur: d.cur } : wv));
@@ -288,6 +360,41 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
     }
   };
 
+  const editOverlay = () => {
+    if (!routeView || p.tool !== 'select' || p.selection?.kind !== 'conn') return null;
+    const id = p.selection.id;
+    const pts = editPoints(id);
+    if (!pts) return null;
+    const k = Math.max(0.35, vp.k);
+    const s = 1 / k;
+    return (
+      <g>
+        {movableSegments(pts).map((i) => {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+          if (len < 10 * s) return null;
+          const h = Math.abs(a.y - b.y) < 0.5;
+          const cx = (a.x + b.x) / 2;
+          const cy = (a.y + b.y) / 2;
+          const w = Math.min(len - 4 * s, 22 * s);
+          return (
+            <g key={`s${i}`} style={{ cursor: h ? 'ns-resize' : 'ew-resize' }} onPointerDown={(e) => segDown(e, id, i)}>
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 * s} />
+              <rect x={h ? cx - w / 2 : cx - 3.5 * s} y={h ? cy - 3.5 * s : cy - w / 2} width={h ? w : 7 * s} height={h ? 7 * s : w} rx={3.5 * s} fill="#fff" stroke="#0284c7" strokeWidth={1.6 * s} />
+            </g>
+          );
+        })}
+        {movableBends(pts).map((i) => (
+          <circle key={`b${i}`} cx={pts[i].x} cy={pts[i].y} r={4.6 * s} fill="#0284c7" stroke="#fff" strokeWidth={1.4 * s} style={{ cursor: 'move' }} onPointerDown={(e) => bendDown(e, id, i)} />
+        ))}
+        {[pts[0], pts[pts.length - 1]].map((q, i) => (
+          <rect key={`e${i}`} x={q.x - 3.5 * s} y={q.y - 3.5 * s} width={7 * s} height={7 * s} fill="#fff" stroke="#0284c7" strokeWidth={1.4 * s} pointerEvents="none" />
+        ))}
+      </g>
+    );
+  };
+
   const gridSize = 24;
   const visible = { x: -vp.x / vp.k, y: -vp.y / vp.k, w: size.w / vp.k, h: size.h / vp.k };
   const common = {
@@ -323,6 +430,7 @@ export const DiagramCanvas = forwardRef<CanvasApi, Props>(function DiagramCanvas
         ) : (
           <RackDiagram {...common} layout={layout as RackLayout} />
         )}
+        {editOverlay()}
         {wire && (
           <path
             d={`M${wire.from.x},${wire.from.y} H${(wire.from.x + wire.cur.x) / 2} V${wire.cur.y} H${wire.cur.x}`}
